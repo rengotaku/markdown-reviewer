@@ -723,7 +723,8 @@ describe("CommentSidePane reader (#411)", () => {
     expect(screen.queryByTestId("comment-body")).toBeNull();
   });
 
-  it("2. the selected comment's id, scope, target, body and every reply are shown in full", () => {
+  it("2. the selected comment's id, scope, target, body and every reply are shown in full", async () => {
+    const user = userEvent.setup();
     renderPane({
       comments: [
         comment("c1", {
@@ -739,6 +740,8 @@ describe("CommentSidePane reader (#411)", () => {
       selectedId: "c1",
     });
     const reader = screen.getByTestId("comment-reader");
+    // #423: read turns older than the latest 2 are folded until clicked.
+    await user.click(within(reader).getByTestId("thread-collapsed-turns"));
     expect(within(reader).getByTestId("comment-id")).toHaveTextContent("c1");
     expect(within(reader).getByTestId("comment-scope-inline")).toBeInTheDocument();
     expect(within(reader).getByTestId("comment-reader-context")).toHaveTextContent(
@@ -772,15 +775,15 @@ describe("CommentSidePane reader (#411)", () => {
     });
     const reader = screen.getByTestId("comment-reader");
     const main = within(reader).getByTestId("comment-main-header");
-    expect(within(main).getByRole("img", { name: "kishira" })).toBeInTheDocument();
+    expect(within(main).getByTestId("turn-number")).toHaveTextContent("#1");
+    expect(within(main).getByText("kishira")).toBeInTheDocument();
     expect(within(main).getByTestId("comment-edit")).toBeInTheDocument();
     expect(within(main).getByTestId("comment-delete")).toBeInTheDocument();
     expect(
-      within(within(reader).getByTestId("comment-reply-header")).getByRole("img", {
-        name: "ai",
-      })
-    ).toBeInTheDocument();
-    expect(reader.textContent).not.toContain("2026-05-2");
+      within(within(reader).getByTestId("comment-reply-header")).getByTestId("turn-number")
+    ).toHaveTextContent("#2");
+    // No `ts` on this reply: its time falls back to `date`.
+    expect(within(reader).getByTestId("comment-reply-header")).toHaveTextContent("2026-05-21");
     expect(within(reader).getByTestId("comment-copy-link")).toBeInTheDocument();
 
     await user.click(within(reader).getByTestId("comment-reply-toggle"));
@@ -809,7 +812,7 @@ describe("CommentSidePane reader (#411)", () => {
     expect(within(reader).getByTestId("comment-reply-delete")).toBeDisabled();
   });
 
-  it("6. a badge-only author stays readable by screen readers (#364)", () => {
+  it("6. each turn shows its number and the author's name (#423)", () => {
     renderPane({
       comments: [
         comment("c1", {
@@ -819,8 +822,13 @@ describe("CommentSidePane reader (#411)", () => {
       ],
     });
     const reader = screen.getByTestId("comment-reader");
-    expect(within(reader).getByRole("img", { name: "kishira" })).toBeInTheDocument();
-    expect(within(reader).getByRole("img", { name: "ai" })).toBeInTheDocument();
+    expect(within(reader).getByText("kishira")).toBeInTheDocument();
+    expect(within(reader).getByText("ai")).toBeInTheDocument();
+    expect(
+      within(reader)
+        .getAllByTestId("turn-number")
+        .map((n) => n.textContent)
+    ).toEqual(["#1", "#2"]);
   });
 
   it("7. moving the selection shows the other comment in the reader", () => {

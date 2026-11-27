@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -41,6 +42,11 @@ import { contextLabel } from "@/utils/commentContext";
 import { isAiAuthored } from "@/utils/commentPresentation";
 import { awaitsAiReply } from "@/utils/agentActivity";
 import { CommentAuthor } from "./CommentAuthor";
+import { TurnHeader } from "./thread/TurnHeader";
+import { CollapsedTurnsRow, UnreadDivider } from "./thread/ThreadMarkers";
+import { AiEditSummary } from "./thread/AiEditSummary";
+import { useThreadReadState } from "@/hooks/useThreadReadState";
+import { formatTurnTime } from "@/utils/turnTime";
 import { CommentId } from "./CommentId";
 import { GlobalCommentBadges, type GlobalBadgeKind } from "./GlobalCommentBadges";
 import { ListCollapseToggle } from "./thread/ListCollapseToggle";
@@ -892,6 +898,8 @@ export function CommentSidePane({
             )}
             <CommentReader
               comment={readerComment}
+              root={root}
+              filePath={filePath}
               onJump={onJump}
               jumpDisabled={
                 !readerComment ||
@@ -942,6 +950,9 @@ export function CommentSidePane({
 
 interface ReaderCardProps {
   comment: CommentJSON;
+  /** The open file, for fetching the revisions an AI reply's edit made. */
+  root?: string;
+  filePath?: string;
   onCopyLink: (id: string) => void;
   canCopyLink?: boolean;
   onDelete: (id: string) => void;
@@ -957,6 +968,8 @@ interface ReaderCardProps {
  *  the list (#411), so nothing here is clamped or folded away. */
 function ReaderCard({
   comment: c,
+  root,
+  filePath,
   onCopyLink,
   canCopyLink = true,
   onDelete,
@@ -969,6 +982,12 @@ function ReaderCard({
   const replies = c.replies?.length ?? 0;
   const resolved = c.status === "resolved";
   const aiOwned = isAiAuthored(c.author);
+  const turnAuthors = useMemo(
+    () => [c.author, ...(c.replies ?? []).map((r) => r.author)],
+    [c.author, c.replies]
+  );
+  const { unreadFrom, collapsed } = useThreadReadState(c.id, turnAuthors, root, filePath);
+  const [expandedOlder, setExpandedOlder] = useState(false);
   const agentActivity = useContext(AgentActivityContext);
   // #366: only the comments the send handed over are being answered. One
   // written after it says so instead, or it would wait on a reply that the
@@ -1004,6 +1023,10 @@ function ReaderCard({
     onEdit(c.id, body);
     updateDraft({ editOpen: false });
   };
+
+  // Folded turns open on a click; the comment's own edit form keeps its turn open.
+  const foldActive = collapsed > 0 && !expandedOlder && !editOpen;
+  const mainFolded = foldActive;
 
   return (
     <Box data-testid="comment-reader-card" data-comment-id={c.id}>
@@ -1071,9 +1094,20 @@ function ReaderCard({
         </Box>
       </Box>
 
+      {foldActive && (
+        <CollapsedTurnsRow count={collapsed} onExpand={() => setExpandedOlder(true)} />
+      )}
+      {unreadFrom === 0 && <UnreadDivider />}
+      {!mainFolded && (
+        <>
       {/* #364: the comment's own entry gets the same bar as its replies
           (author, edit / delete on the right). */}
-      <ThreadEntryHeader author={c.author} testid="comment-main-header">
+      <ThreadEntryHeader
+        author={c.author}
+        turn={1}
+        time={formatTurnTime(c.ts, c.date)}
+        testid="comment-main-header"
+      >
         {!editOpen && (
           <>
             <Tooltip
@@ -1154,22 +1188,32 @@ function ReaderCard({
           clampDisabled
         />
       )}
+        </>
+      )}
 
       {replies > 0 && c.replies && (
         <Box sx={{ mt: 1 }}>
-          {c.replies.map((r, i, all) => (
-            <ReplyRow
-              key={i}
-              reply={r}
-              index={i}
-              commentId={c.id}
-              resolved={resolved}
-              collapsible
-              expandedByDefault={i === all.length - 1}
-              onEditReply={onEditReply}
-              onDeleteReply={onDeleteReply}
-            />
-          ))}
+          {c.replies.map((r, i, all) => {
+            // Reply i is turn i + 2; turn index i + 1 counts the comment itself.
+            if (foldActive && i + 1 < collapsed) return null;
+            return (
+              <Fragment key={i}>
+                {unreadFrom === i + 1 && <UnreadDivider />}
+                <ReplyRow
+                  reply={r}
+                  index={i}
+                  commentId={c.id}
+                  resolved={resolved}
+                  collapsible
+                  expandedByDefault={i === all.length - 1}
+                  turn={i + 2}
+                  revisionSource={filePath ? { root, filePath } : undefined}
+                  onEditReply={onEditReply}
+                  onDeleteReply={onDeleteReply}
+                />
+              </Fragment>
+            );
+          })}
         </Box>
       )}
 
@@ -1955,6 +1999,10 @@ interface ReplyRowProps {
   expandedByDefault?: boolean;
   /** Test id for the row container (defaults to the side-pane reply id). */
   outerTestid?: string;
+  /** This reply's turn number; set only in the side-pane thread. */
+  turn?: number;
+  /** Where an AI reply's `rev_id` can be looked up. */
+  revisionSource?: { root?: string; filePath: string };
   onEditReply: (id: string, index: number, body: string) => void;
   onDeleteReply: (id: string, index: number) => void;
 }
@@ -1969,11 +2017,17 @@ interface ReplyRowProps {
 function ThreadEntryHeader({
   author,
   date,
+  turn,
+  time = "",
   testid,
   children,
 }: {
   author?: string;
   date?: string;
+  /** Turn number: when given, the bar leads with #n, the author's name and
+   *  `time` instead of the badge and date. */
+  turn?: number;
+  time?: string;
   testid: string;
   children?: React.ReactNode;
 }) {
@@ -1997,11 +2051,17 @@ function ThreadEntryHeader({
     >
       {/* #364: the author is the badge alone (name on hover), and the badge's
           colour replaces the stripe that used to lead the bar. */}
-      <CommentAuthor author={author} showName={false} />
-      {date && (
-        <Typography variant="caption" color="text.secondary">
-          · {date}
-        </Typography>
+      {turn !== undefined ? (
+        <TurnHeader turn={turn} author={author} time={time} />
+      ) : (
+        <>
+          <CommentAuthor author={author} showName={false} />
+          {date && (
+            <Typography variant="caption" color="text.secondary">
+              · {date}
+            </Typography>
+          )}
+        </>
       )}
       <Box sx={{ flexGrow: 1 }} />
       {children}
@@ -2017,6 +2077,8 @@ function ReplyRow({
   collapsible,
   expandedByDefault = false,
   outerTestid = "comment-reply",
+  turn,
+  revisionSource,
   onEditReply,
   onDeleteReply,
 }: ReplyRowProps) {
@@ -2052,6 +2114,8 @@ function ReplyRow({
       <ThreadEntryHeader
         author={r.author}
         date={outerTestid === "comment-reply" ? undefined : r.date}
+        turn={turn}
+        time={turn === undefined ? undefined : formatTurnTime(r.ts, r.date)}
         testid={headerTestid}
       >
         {!editOpen && (
@@ -2154,6 +2218,13 @@ function ReplyRow({
         >
           {hasFencedCode(r.body) ? <CommentBodyContent text={r.body} /> : undefined}
         </Typography>
+      )}
+      {r.rev_id && revisionSource && (
+        <AiEditSummary
+          revId={r.rev_id}
+          filePath={revisionSource.filePath}
+          root={revisionSource.root}
+        />
       )}
     </Box>
   );
