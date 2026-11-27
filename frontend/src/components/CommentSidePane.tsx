@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type RefObject,
 } from "react";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
@@ -40,7 +41,7 @@ import { useToast } from "@/hooks/useToast";
 import { markdownBodySx } from "./markdownBodySx";
 import { contextLabel } from "@/utils/commentContext";
 import { isAiAuthored } from "@/utils/commentPresentation";
-import { awaitsAiReply } from "@/utils/agentActivity";
+import { isAwaitingSentReply, isUnsent } from "@/utils/agentActivity";
 import { CommentAuthor } from "./CommentAuthor";
 import { TurnHeader } from "./thread/TurnHeader";
 import { CollapsedTurnsRow, UnreadDivider } from "./thread/ThreadMarkers";
@@ -52,11 +53,16 @@ import { GlobalCommentBadges, type GlobalBadgeKind } from "./GlobalCommentBadges
 import { ListCollapseToggle } from "./thread/ListCollapseToggle";
 import { TurnFilter } from "./thread/TurnFilter";
 import { ThreadRowText } from "./thread/ThreadRowText";
+import { AI_TURN_ATTR, QuoteSelectionButton } from "./thread/QuoteSelectionButton";
+import { ThreadComposer } from "./thread/ThreadComposer";
+import { AiWaitingIndicator } from "./thread/AiWaitingIndicator";
+import { UnsentChip } from "./thread/UnsentChip";
+import { useUIStore } from "@/hooks/useUIStore";
+import { insertQuote } from "@/utils/quoteReply";
 import { useThreadKeyNav } from "../hooks/useThreadKeyNav";
 import { countByTurn, matchesTurn, type TurnFilterValue } from "../utils/threadTurn";
 import { GlobalCommentsDialog } from "./GlobalCommentsDialog";
 import { AgentActivityContext, type AgentCardActivity } from "./agentActivityContext";
-import { pulseSx } from "./pulseSx";
 
 /** AI-authored comments/replies are read-only to the human reviewer: they can
  *  reply, resolve, and jump to them, but not edit the body or delete them. */
@@ -449,13 +455,13 @@ interface Props {
    *  editor cannot place; these join the orphan bucket here rather than
    *  falling out of the pane entirely. */
   unresolvedIds?: ReadonlySet<string>;
-  /** The AI is working on these comments after a send from this editor
-   *  (#360): open cards show that a reply is on its way. */
-  agentReplying?: boolean;
   /** New AI replies per comment id since that work began (#360). */
   agentNewReplies?: ReadonlyMap<string, number>;
-  /** Open comment ids that send handed over (#366); null before any send. */
-  agentSentIds?: ReadonlySet<string> | null;
+  /** Turn count per open comment id that send handed over (#366, #424); null
+   *  before any send. */
+  agentSentIds?: ReadonlyMap<string, number> | null;
+  /** When that send happened (ms epoch). */
+  agentSentAt?: number | null;
 }
 
 const NO_NEW_REPLIES: ReadonlyMap<string, number> = new Map();
@@ -470,23 +476,21 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
  *  unmounts whenever the status filter hides it, — and its useState went with it,
  *  dropping what was typed without a word. */
 interface CardDraft {
-  replyOpen: boolean;
   replyBody: string;
   editOpen: boolean;
   editBody: string;
 }
 
 const EMPTY_DRAFT: CardDraft = {
-  replyOpen: false,
   replyBody: "",
   editOpen: false,
   editBody: "",
 };
 
-/** Nothing worth keeping: both forms closed and no reply text (a closed edit
+/** Nothing worth keeping: the edit form closed and no reply text (a closed edit
  *  form's text is discarded anyway — startEdit reloads the comment body). */
 function isEmptyDraft(d: CardDraft): boolean {
-  return !d.replyOpen && !d.replyBody && !d.editOpen;
+  return !d.replyBody && !d.editOpen;
 }
 
 interface CardDrafts {
@@ -533,17 +537,17 @@ export function CommentSidePane({
   selectedId,
   revealRequest = null,
   unresolvedIds = EMPTY_IDS,
-  agentReplying = false,
   agentNewReplies = NO_NEW_REPLIES,
   agentSentIds = null,
+  agentSentAt = null,
 }: Props) {
   const agentActivity = useMemo<AgentCardActivity>(
     () => ({
-      replying: agentReplying,
       newReplies: agentNewReplies,
       sentIds: agentSentIds,
+      sentAt: agentSentAt,
     }),
-    [agentReplying, agentNewReplies, agentSentIds]
+    [agentNewReplies, agentSentIds, agentSentAt]
   );
   const canCopyLink = Boolean(root && filePath);
   const handleCopyLink = async (id: string) => {
@@ -974,7 +978,6 @@ function ReaderCard({
   canCopyLink = true,
   onDelete,
   onResolveToggle,
-  onReply,
   onEdit,
   onEditReply,
   onDeleteReply,
@@ -989,25 +992,18 @@ function ReaderCard({
   const { unreadFrom, collapsed } = useThreadReadState(c.id, turnAuthors, root, filePath);
   const [expandedOlder, setExpandedOlder] = useState(false);
   const agentActivity = useContext(AgentActivityContext);
-  // #366: only the comments the send handed over are being answered. One
-  // written after it says so instead, or it would wait on a reply that the
-  // AI, which never read it, is not writing.
-  const sentToAi = agentActivity.sentIds?.has(c.id) ?? false;
-  const awaitingAi = agentActivity.replying && sentToAi && !resolved && awaitsAiReply(c);
-  const unsentToAi = agentActivity.replying && !sentToAi && !resolved;
+  // #366, #424: a thread sent as it stands waits for the AI's reply; one with
+  // a reply or comment added since is unsent (the AI has not read it).
+  const { sentIds, sentAt } = agentActivity;
+  const unsentToAi = sentIds !== null && isUnsent(sentIds, c);
+  const awaitingSince =
+    sentIds !== null && isAwaitingSentReply(sentIds, c) ? sentAt : null;
 
-  const [{ replyOpen, replyBody, editOpen, editBody }, updateDraft] = useCardDraft(c.id);
-  // #334: focus a form only when the reader opens it. A draft's form also
-  // reappears when the comment is selected again, and autoFocus there would
-  // pull focus out of the editor mid-sentence into this field.
+  const [{ editOpen, editBody }, updateDraft] = useCardDraft(c.id);
+  // #334: focus the edit form only when the reader opens it. A draft's form
+  // also reappears when the comment is selected again, and autoFocus there
+  // would pull focus out of the editor mid-sentence into this field.
   const [focusForm, setFocusForm] = useState(false);
-
-  const submitReply = () => {
-    const body = replyBody.trim();
-    if (!body) return;
-    onReply(c.id, body);
-    updateDraft({ replyBody: "", replyOpen: false });
-  };
 
   const startEdit = () => {
     updateDraft({ editBody: c.body, editOpen: true });
@@ -1039,23 +1035,6 @@ function ReaderCard({
             ...ACTION_HOVER_SX,
           }}
         >
-          <Tooltip title={resolved ? "解決済みのため返信できません" : "返信を追加"}>
-            <span>
-              <IconButton
-                size="small"
-                disabled={resolved}
-                onClick={() => {
-                  updateDraft({ replyOpen: !replyOpen });
-                  setFocusForm(true);
-                }}
-                aria-label="reply to comment"
-                data-testid="comment-reply-toggle"
-                sx={{ p: 0.25 }}
-              >
-                <ReplyIcon sx={{ fontSize: CARD_ICON_SIZE }} />
-              </IconButton>
-            </span>
-          </Tooltip>
           <Tooltip title={resolved ? "未解決に戻す" : "解決済みにする"}>
             <IconButton
               size="small"
@@ -1108,6 +1087,7 @@ function ReaderCard({
         time={formatTurnTime(c.ts, c.date)}
         testid="comment-main-header"
       >
+        {unsentToAi && replies === 0 && <UnsentChip testid="comment-unsent-to-ai" />}
         {!editOpen && (
           <>
             <Tooltip
@@ -1181,12 +1161,14 @@ function ReaderCard({
           </Box>
         </Box>
       ) : (
-        <CollapsibleText
-          text={c.body}
-          testid="comment-body"
-          sx={{ mt: 0.5, wordBreak: "break-word" }}
-          clampDisabled
-        />
+        <Box {...(aiOwned ? { [AI_TURN_ATTR]: "" } : {})}>
+          <CollapsibleText
+            text={c.body}
+            testid="comment-body"
+            sx={{ mt: 0.5, wordBreak: "break-word" }}
+            clampDisabled
+          />
+        </Box>
       )}
         </>
       )}
@@ -1207,6 +1189,7 @@ function ReaderCard({
                   collapsible
                   expandedByDefault={i === all.length - 1}
                   turn={i + 2}
+                  unsent={unsentToAi && i === all.length - 1}
                   revisionSource={filePath ? { root, filePath } : undefined}
                   onEditReply={onEditReply}
                   onDeleteReply={onDeleteReply}
@@ -1217,92 +1200,7 @@ function ReaderCard({
         </Box>
       )}
 
-      {replyOpen && !resolved && (
-        <Box sx={{ mt: 1 }}>
-          <TextField
-            value={replyBody}
-            onChange={(e) => updateDraft({ replyBody: e.target.value })}
-            placeholder="返信を入力"
-            multiline
-            minRows={2}
-            maxRows={RAIL_FIELD_MAX_ROWS}
-            sx={FIELD_SX}
-            onInput={keepFieldInView}
-            fullWidth
-            size="small"
-            autoFocus={focusForm}
-            inputProps={{ "data-testid": "comment-reply-input" }}
-          />
-          <Box sx={FORM_ACTIONS_SX}>
-            <Button size="small" onClick={() => updateDraft({ replyOpen: false })}>
-              キャンセル
-            </Button>
-            <Button
-              size="small"
-              variant="contained"
-              onClick={submitReply}
-              disabled={!replyBody.trim()}
-              data-testid="comment-reply-submit"
-            >
-              返信
-            </Button>
-          </Box>
-        </Box>
-      )}
-
-      {awaitingAi && (
-        <Typography
-          variant="caption"
-          data-testid="comment-awaiting-ai"
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: 0.75,
-            mt: 0.75,
-            pl: 1,
-            borderLeft: "2px solid",
-            borderColor: "warning.main",
-            color: "warning.main",
-          }}
-        >
-          <Box
-            component="span"
-            sx={[
-              { width: 6, height: 6, borderRadius: "50%", bgcolor: "warning.main" },
-              pulseSx,
-            ]}
-          />
-          AI が確認中
-        </Typography>
-      )}
-      {unsentToAi && (
-        <Typography
-          variant="caption"
-          data-testid="comment-unsent-to-ai"
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: 0.75,
-            mt: 0.75,
-            pl: 1,
-            borderLeft: "2px solid",
-            borderColor: "divider",
-            color: "text.secondary",
-          }}
-        >
-          <Box
-            component="span"
-            sx={{
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              border: "1px solid",
-              borderColor: "text.secondary",
-            }}
-          />
-          未送信（次の送信で AI に届く）
-        </Typography>
-      )}
+      {awaitingSince !== null && <AiWaitingIndicator since={awaitingSince} />}
     </Box>
   );
 }
@@ -1325,6 +1223,7 @@ function CommentReader({
   ...cardProps
 }: Omit<CommentReaderProps, "comment"> & { comment: CommentJSON | null }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const readerRef = useRef<HTMLDivElement | null>(null);
   // The scroll box is reused across comments: a different one starts from its
   // top, while a refetch of the same one keeps the reader's place.
   const commentId = c?.id;
@@ -1351,6 +1250,7 @@ function CommentReader({
   const ctx = contextLabel(c);
   return (
     <Box
+      ref={readerRef}
       data-testid="comment-reader"
       data-comment-id={c.id}
       sx={{
@@ -1424,7 +1324,65 @@ function CommentReader({
         )}
         <ReaderCard key={c.id} comment={c} {...cardProps} />
       </Box>
+      <ReaderComposer
+        key={c.id}
+        comment={c}
+        onReply={cardProps.onReply}
+        scrollRef={scrollRef}
+        paneRef={readerRef}
+      />
     </Box>
+  );
+}
+
+/** #424: the always-open reply field under the reader, with the quote button
+ *  for text selected in an AI turn above it. The draft lives with the other
+ *  card drafts, so it survives a closed pane and a changed filter. */
+function ReaderComposer({
+  comment: c,
+  onReply,
+  scrollRef,
+  paneRef,
+}: {
+  comment: CommentJSON;
+  onReply: (id: string, body: string) => void;
+  scrollRef: RefObject<HTMLElement | null>;
+  paneRef: RefObject<HTMLElement | null>;
+}) {
+  const [{ replyBody }, updateDraft] = useCardDraft(c.id);
+  const height = useUIStore((st) => st.composerHeight);
+  const setHeight = useUIStore((st) => st.setComposerHeight);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const submit = () => {
+    const body = replyBody.trim();
+    if (!body) return;
+    onReply(c.id, body);
+    updateDraft({ replyBody: "" });
+  };
+  const quote = (text: string) => {
+    const el = textareaRef.current;
+    const next = insertQuote(replyBody, el?.selectionStart ?? replyBody.length, text);
+    updateDraft({ replyBody: next.value });
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(next.cursor, next.cursor);
+    });
+  };
+  return (
+    <>
+      <QuoteSelectionButton containerRef={scrollRef} onQuote={quote} />
+      <ThreadComposer
+        value={replyBody}
+        onChange={(v) => updateDraft({ replyBody: v })}
+        onSubmit={submit}
+        disabled={c.status === "resolved"}
+        height={height}
+        onHeightChange={setHeight}
+        paneRef={paneRef}
+        textareaRef={textareaRef}
+      />
+    </>
   );
 }
 
@@ -1439,7 +1397,9 @@ interface CommentListRowProps {
  *  actions here — they are in the reader. */
 function CommentListRow({ comment: c, selected, onSelect }: CommentListRowProps) {
   const resolved = c.status === "resolved";
-  const newAiReplies = useContext(AgentActivityContext).newReplies.get(c.id) ?? 0;
+  const { newReplies, sentIds } = useContext(AgentActivityContext);
+  const newAiReplies = newReplies.get(c.id) ?? 0;
+  const unsent = sentIds !== null && isUnsent(sentIds, c);
   return (
     <Box
       role="button"
@@ -1484,6 +1444,7 @@ function CommentListRow({ comment: c, selected, onSelect }: CommentListRowProps)
       />
       <CommentId id={c.id} />
       <ThreadRowText comment={c} />
+      {unsent && <UnsentChip testid="comment-row-unsent" />}
       {newAiReplies > 0 && (
         <Chip
           label={`新着 ${newAiReplies}`}
@@ -2001,6 +1962,8 @@ interface ReplyRowProps {
   outerTestid?: string;
   /** This reply's turn number; set only in the side-pane thread. */
   turn?: number;
+  /** #424: this reply has not been sent to the AI yet. */
+  unsent?: boolean;
   /** Where an AI reply's `rev_id` can be looked up. */
   revisionSource?: { root?: string; filePath: string };
   onEditReply: (id: string, index: number, body: string) => void;
@@ -2078,6 +2041,7 @@ function ReplyRow({
   expandedByDefault = false,
   outerTestid = "comment-reply",
   turn,
+  unsent = false,
   revisionSource,
   onEditReply,
   onDeleteReply,
@@ -2110,7 +2074,11 @@ function ReplyRow({
       : "comment-detail-reply-header";
 
   return (
-    <Box sx={{ mb: 0.5 }} data-testid={outerTestid}>
+    <Box
+      sx={{ mb: 0.5 }}
+      data-testid={outerTestid}
+      {...(aiOwned ? { [AI_TURN_ATTR]: "" } : {})}
+    >
       <ThreadEntryHeader
         author={r.author}
         date={outerTestid === "comment-reply" ? undefined : r.date}
@@ -2118,6 +2086,7 @@ function ReplyRow({
         time={turn === undefined ? undefined : formatTurnTime(r.ts, r.date)}
         testid={headerTestid}
       >
+        {unsent && <UnsentChip testid="comment-reply-unsent" />}
         {!editOpen && (
           <>
             <Tooltip

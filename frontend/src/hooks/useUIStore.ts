@@ -51,6 +51,10 @@ interface UIState {
    *  survives reloads. */
   focusPaneRatio: number;
   setFocusPaneRatio: (r: number) => void;
+  /** Height in px of the thread reply composer (#424), dragged by its top
+   *  grip. Persisted. */
+  composerHeight: number;
+  setComposerHeight: (h: number) => void;
 }
 
 const STORAGE_KEY = "markdown-reviewer-ui";
@@ -74,6 +78,8 @@ export const useUIStore = create<UIState>()(
       setSidebarWidth: (w) => set({ sidebarWidth: w }),
       focusPaneRatio: 0.5,
       setFocusPaneRatio: (r) => set({ focusPaneRatio: r }),
+      composerHeight: 96,
+      setComposerHeight: (h) => set({ composerHeight: h }),
     }),
     {
       name: STORAGE_KEY,
@@ -88,6 +94,7 @@ export const useUIStore = create<UIState>()(
         sidebarPinned: state.sidebarPinned,
         isCommentPaneOpen: state.isCommentPaneOpen,
         focusPaneRatio: state.focusPaneRatio,
+        composerHeight: state.composerHeight,
       }),
     }
   )

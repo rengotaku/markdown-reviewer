@@ -51,7 +51,7 @@ import { useDirChangeWatcher } from "@/hooks/useDirChangeWatcher";
 import { useChangedPaths } from "@/hooks/useChangedPaths";
 import { useServerEvents } from "@/hooks/useServerEvents";
 import { useAgentStatus } from "@/hooks/useAgentStatus";
-import { openCommentIds, unsentCount } from "@/utils/agentActivity";
+import { sentTurnCounts, unsentCount } from "@/utils/agentActivity";
 import { AiSendButton } from "@/components/AiSendButton";
 import { AgentSummaryButton } from "@/components/AgentSummaryButton";
 import { useSummaries } from "@/hooks/useSummaries";
@@ -2465,7 +2465,7 @@ export function EditorPage() {
           // #366: what the AI will read is fixed here, before the round trip.
           // A comment written while the request is in flight may reach the
           // AI or not, so it stays "unsent" rather than claim a reply.
-          const handedOver = openCommentIds(comments);
+          const handedOver = sentTurnCounts(comments);
           const result = await sendReviewCommand(activeFile.path, activeFile.root);
           if (result.sent) {
             agentActivity.markSent(handedOver);
@@ -3584,9 +3584,9 @@ export function EditorPage() {
           selectedId={railSelectedId}
           revealRequest={revealRequest}
           unresolvedIds={unresolvedIds}
-          agentReplying={agentBusy && agentActivity.sentByUs}
           agentNewReplies={agentActivity.newReplies}
           agentSentIds={agentActivity.sentIds}
+          agentSentAt={agentActivity.sentAt}
         />
       </Box>
 

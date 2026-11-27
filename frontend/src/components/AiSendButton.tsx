@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -6,24 +6,9 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Tooltip from "@mui/material/Tooltip";
 import SendIcon from "@mui/icons-material/Send";
 import type { AgentStatusResponse } from "@/api";
+import { useElapsed } from "@/hooks/useElapsed";
 import { agentLabel } from "@/utils/agentActivity";
 import { CountBadge } from "./CountBadge";
-
-function formatElapsed(ms: number): string {
-  const sec = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-}
-
-/** Re-renders only this button once a second while busy, not the editor. */
-function useElapsed(since: number | null): string {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (since === null) return;
-    const handle = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(handle);
-  }, [since]);
-  return since === null ? "" : formatElapsed(now - since);
-}
 
 /** Same as MUI's visuallyHidden: read by screen readers, never drawn. */
 const VISUALLY_HIDDEN_SX = {

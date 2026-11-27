@@ -2144,7 +2144,6 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
   it("an unsent reply draft survives closing and reopening the pane (#389)", async () => {
     const { user } = await openWithComment(openComment);
     await user.click(await screen.findByTestId("comment-item"));
-    await user.click(screen.getByTestId("comment-reply-toggle"));
     await user.type(await screen.findByTestId("comment-reply-input"), "書きかけ");
 
     await user.click(screen.getByTestId("comment-pane-close"));
