@@ -63,6 +63,7 @@ import { useEditorPrefs } from "@/hooks/useEditorPrefs";
 import { computeLineNumbers } from "@/utils/lineNumbers";
 import { useUIStore } from "@/hooks/useUIStore";
 import { useHoverPanel } from "@/hooks/useHoverPanel";
+import { useThreadFocusLayout, NORMAL_PANE_WIDTH } from "@/hooks/useThreadFocusLayout";
 import { useEditorInstance } from "@/hooks/useEditorInstance";
 import { useCommentAuthor } from "@/hooks/useCommentAuthor";
 import { useActiveRoot, OPEN_PARAM } from "@/hooks/useActiveRoot";
@@ -196,9 +197,22 @@ export function EditorPage() {
   const isCommentPaneOpen = useUIStore((s) => s.isCommentPaneOpen);
   const setCommentPaneOpen = useUIStore((s) => s.setCommentPaneOpen);
 
+  const [railSelectedId, setRailSelectedId] = useState<string | null>(null);
+  // #421: selecting a thread collapses the tree and widens the pane.
+  const {
+    focused: threadFocused,
+    enterFocus,
+    paneRatio: focusPaneRatio,
+    containerRef: layoutRef,
+    onDividerPointerDown,
+  } = useThreadFocusLayout({ selectedId: railSelectedId, paneOpen: isCommentPaneOpen });
+
   // Pinned => always shown (push layout). Unpinned => shown only while the
   // hover-panel guard has the overlay open.
-  const isSidebarShown = !isEphemeralRoot && (sidebarPinned || isHoverOverlayOpen);
+  // Focus mode hides the pinned tree temporarily; the pin preference itself
+  // is untouched, and the hover overlay still works.
+  const isSidebarShown =
+    !isEphemeralRoot && ((sidebarPinned && !threadFocused) || isHoverOverlayOpen);
 
   const { hotZoneHandlers, panelHandlers } = useHoverPanel({
     onOpen: () => setSidebarOpen(true),
@@ -1486,7 +1500,6 @@ export function EditorPage() {
   // The comment card the pane highlights as selected: a highlight click, a
   // pane row click, a deep link, or the jump-to-comment path all land here
   // (#304 — the pane is always open, so there is no popover to open instead).
-  const [railSelectedId, setRailSelectedId] = useState<string | null>(null);
   // Bumped on a selection that comes from outside the pane's list, so the list
   // brings the selected row into view even when the id did not change.
   const [revealRequest, setRevealRequest] = useState<{ id: string; seq: number } | null>(
@@ -1788,6 +1801,7 @@ export function EditorPage() {
       // #389: the pane may be closed; open it so the card exists to select.
       setCommentPaneOpen(true);
       setRailSelectedId(commentId);
+      enterFocus();
       requestReveal(commentId);
     };
 
@@ -1850,7 +1864,7 @@ export function EditorPage() {
       dom?.removeEventListener("click", onClick);
       dom?.removeEventListener("keydown", onKeyDown);
     };
-  }, [editor, setCommentPaneOpen]);
+  }, [editor, setCommentPaneOpen, enterFocus]);
 
   // Mark the selected card's highlight so it's obvious which one a paragraph
   // carrying several comments is being read against (#304: this used to
@@ -2215,6 +2229,7 @@ export function EditorPage() {
     // card even when the pane was closed.
     setCommentPaneOpen(true);
     setRailSelectedId(id);
+    enterFocus();
     requestReveal(id);
     // The jump runs after the commit that opens the pane: opening it changes
     // the body's width, and the scroll position is computed against that.
@@ -2224,6 +2239,7 @@ export function EditorPage() {
   // document stays where it is (#409). The jump is the reader's own button.
   const handleSelectCommentCard = (id: string) => {
     setRailSelectedId(id);
+    enterFocus();
     setRevealRequest(null);
     setPendingJump(null);
   };
@@ -2746,7 +2762,7 @@ export function EditorPage() {
     (writeFile.variables?.root ?? activeFile?.root) === activeFile?.root;
 
   return (
-    <Box sx={{ display: "flex", height: "100vh", overflow: "hidden" }}>
+    <Box ref={layoutRef} sx={{ display: "flex", height: "100vh", overflow: "hidden" }}>
       {/* #219: unpinned + hidden state now has zero width — no permanent
           rail — so the editor gets the full window width back. The only
           way back in is the 8px hot zone below (or the persistent "open
@@ -3509,12 +3525,33 @@ export function EditorPage() {
 
       {/* #389: closing hides the pane instead of unmounting it, so the
           reply / edit drafts it holds (#334) survive a close and reopen. */}
+      {threadFocused && (
+        <Box
+          onPointerDown={onDividerPointerDown}
+          data-testid="focus-divider"
+          role="separator"
+          aria-orientation="vertical"
+          sx={{
+            width: "5px",
+            flexShrink: 0,
+            cursor: "col-resize",
+            touchAction: "none",
+            bgcolor: "divider",
+            "&:hover": { bgcolor: "action.selected" },
+          }}
+        />
+      )}
       <Box
         component="aside"
         hidden={!isCommentPaneOpen}
         data-testid="comment-pane"
+        data-focus={threadFocused ? "true" : "false"}
         sx={{
-          width: 320,
+          // Focus mode: a share of the window, held by CSS to the pane /
+          // editor minimums (min-width wins over max-width when cramped).
+          width: threadFocused ? `${focusPaneRatio * 100}%` : NORMAL_PANE_WIDTH,
+          minWidth: threadFocused ? 320 : undefined,
+          maxWidth: threadFocused ? "calc(100% - 360px)" : undefined,
           flexShrink: 0,
           borderLeft: "1px solid",
           borderColor: "divider",

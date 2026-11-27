@@ -2070,6 +2070,49 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
     expect(scrolledElements()).toHaveLength(0);
   });
 
+  it("#421: selecting a thread enters focus mode (tree folded, pane widened); Esc restores it", async () => {
+    useUIStore.setState({ sidebarPinned: true, focusPaneRatio: 0.5 });
+    const { user } = await openWithComment(openComment);
+    expect(screen.getByTestId("comment-pane")).toHaveAttribute("data-focus", "false");
+    expect(screen.getByTestId("sidebar-resize-handle")).toBeInTheDocument();
+
+    await user.click(await screen.findByTestId("comment-item"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("comment-pane")).toHaveAttribute("data-focus", "true")
+    );
+    expect(screen.getByTestId("comment-pane")).toHaveStyle({ width: "50%" });
+    expect(screen.getByTestId("focus-divider")).toBeInTheDocument();
+    expect(screen.queryByTestId("sidebar-resize-handle")).toBeNull();
+    // The persisted preference is untouched by the temporary collapse.
+    expect(useUIStore.getState().sidebarPinned).toBe(true);
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("comment-pane")).toHaveAttribute("data-focus", "false")
+    );
+    expect(screen.getByTestId("comment-pane")).toHaveStyle({ width: "320px" });
+    expect(screen.getByTestId("sidebar-resize-handle")).toBeInTheDocument();
+    expect(screen.queryByTestId("focus-divider")).toBeNull();
+
+    // Selecting again re-enters focus mode.
+    await user.click(screen.getByTestId("comment-item"));
+    await waitFor(() =>
+      expect(screen.getByTestId("comment-pane")).toHaveAttribute("data-focus", "true")
+    );
+  });
+
+  it("#421: the thread list can be folded", async () => {
+    await openWithComment(openComment);
+    const toggle = await screen.findByTestId("comment-list-collapse-toggle");
+    expect(screen.getByTestId("comment-item")).toBeVisible();
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("comment-item")).not.toBeVisible();
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("comment-item")).toBeVisible();
+  });
+
   it("#412: a highlight whose row the status filter hides still opens the reader, without scrolling the list", async () => {
     const { user, ed } = await openWithComment(openComment);
     await user.click(screen.getByTestId("comment-filter-resolved"));

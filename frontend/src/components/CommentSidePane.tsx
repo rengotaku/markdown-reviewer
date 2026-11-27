@@ -43,6 +43,7 @@ import { awaitsAiReply } from "@/utils/agentActivity";
 import { CommentAuthor } from "./CommentAuthor";
 import { CommentId } from "./CommentId";
 import { GlobalCommentBadges, type GlobalBadgeKind } from "./GlobalCommentBadges";
+import { ListCollapseToggle } from "./thread/ListCollapseToggle";
 import { StatusFilterToggle, type StatusFilter } from "./StatusFilterToggle";
 import { GlobalCommentsDialog } from "./GlobalCommentsDialog";
 import { AgentActivityContext, type AgentCardActivity } from "./agentActivityContext";
@@ -556,6 +557,8 @@ export function CommentSidePane({
   // splitter and the reader room, and returns to it when the pane grows again.
   const [listHeightWanted, setListHeightWanted] = useState(LIST_DEFAULT_HEIGHT);
   const [bodyHeight, setBodyHeight] = useState(0);
+  // #421: the list can be folded so the open thread gets the whole pane.
+  const [listCollapsed, setListCollapsed] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   // The last reveal request the list acted on. Kept here, not in the list: the
   // list unmounts and remounts (an empty filter), and a request it already
@@ -840,11 +843,17 @@ export function CommentSidePane({
           </Box>
         ) : (
           <>
+            <ListCollapseToggle
+              collapsed={listCollapsed}
+              count={visible.length}
+              onToggle={() => setListCollapsed((v) => !v)}
+            />
             <Box
+              hidden={listCollapsed}
               sx={{
                 height: listHeight,
                 flexShrink: 0,
-                display: "flex",
+                display: listCollapsed ? "none" : "flex",
                 flexDirection: "column",
               }}
             >
@@ -874,11 +883,13 @@ export function CommentSidePane({
                 />
               )}
             </Box>
-            <PaneSplitter
-              height={listHeight}
-              maxHeight={listMax}
-              onChange={setListHeightWanted}
-            />
+            {!listCollapsed && (
+              <PaneSplitter
+                height={listHeight}
+                maxHeight={listMax}
+                onChange={setListHeightWanted}
+              />
+            )}
             <CommentReader
               comment={readerComment}
               onJump={onJump}
