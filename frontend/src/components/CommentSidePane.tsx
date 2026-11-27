@@ -32,7 +32,8 @@ import type { SxProps, Theme } from "@mui/material/styles";
 import type { SystemStyleObject } from "@mui/system";
 import type { CommentJSON, CommentReply } from "@/api";
 import { BAR_HEIGHT } from "@/theme/dimensions";
-import { renderCommentMarkdown } from "@/utils/commentMarkdown";
+import { hasFencedCode, renderCommentMarkdown } from "@/utils/commentMarkdown";
+import { CommentBodyContent } from "@/components/thread/CommentBodyContent";
 import { buildCommentDeepLink } from "@/utils/deeplink";
 import { useToast } from "@/hooks/useToast";
 import { markdownBodySx } from "./markdownBodySx";
@@ -199,7 +200,7 @@ function CollapsibleText({
   sx,
   clampHeight = "6em",
   measureOverflow = false,
-  clampDisabled = false,
+  clampDisabled: clampDisabledProp = false,
   stickyToggle = false,
   defaultExpanded = false,
 }: {
@@ -217,6 +218,10 @@ function CollapsibleText({
   defaultExpanded?: boolean;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  // #420: a body with a fenced block is never height-clamped — the block folds
+  // its own middle (CodeLogBlock), and a clamp would cut it mid-log.
+  const hasCode = useMemo(() => hasFencedCode(text), [text]);
+  const clampDisabled = clampDisabledProp || hasCode;
   const [overflowing, setBodyEl, bodyEl] = useClampOverflow(
     !clampDisabled,
     clampHeight,
@@ -238,7 +243,9 @@ function CollapsibleText({
         data-testid={testid}
         data-collapsed={String(collapsed)}
         // XSS-safe: see commentMarkdown.ts (html:false + unmodified validateLink()).
-        dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(text) }}
+        dangerouslySetInnerHTML={
+          hasCode ? undefined : { __html: renderCommentMarkdown(text) }
+        }
         sx={
           [
             sx ?? false,
@@ -246,7 +253,9 @@ function CollapsibleText({
             clamped ? (theme: Theme) => clampSx(theme, clampHeight, collapsed) : false,
           ].filter(Boolean) as SxProps<Theme>
         }
-      />
+      >
+        {hasCode ? <CommentBodyContent text={text} /> : undefined}
+      </Typography>
       {long && (
         <Link
           component="button"
@@ -2150,8 +2159,12 @@ function ReplyRow({
           sx={[{ wordBreak: "break-word" }, markdownBodySx]}
           data-testid="comment-detail-reply-body"
           // XSS-safe: see commentMarkdown.ts (html:false + unmodified validateLink()).
-          dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(r.body) }}
-        />
+          dangerouslySetInnerHTML={
+            hasFencedCode(r.body) ? undefined : { __html: renderCommentMarkdown(r.body) }
+          }
+        >
+          {hasFencedCode(r.body) ? <CommentBodyContent text={r.body} /> : undefined}
+        </Typography>
       )}
     </Box>
   );
