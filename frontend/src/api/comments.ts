@@ -21,6 +21,10 @@ export interface CommentAnchor {
 export interface CommentReply {
   author?: string;
   date?: string;
+  /** Write time, RFC3339 with seconds. Absent on older data: use `date`. */
+  ts?: string;
+  /** Revision id `mr apply` created with this reply (body edit); absent otherwise. */
+  rev_id?: string;
   body: string;
 }
 
@@ -39,6 +43,8 @@ export interface CommentJSON {
   group_id?: string;
   author?: string;
   date?: string;
+  /** Write time, RFC3339 with seconds. Absent on older data: use `date`. */
+  ts?: string;
   body: string;
   status: CommentStatus;
   replies?: CommentReply[];

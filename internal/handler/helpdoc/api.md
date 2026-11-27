@@ -153,10 +153,10 @@ hint URL は環境変数 `MARKDOWN_REVIEWER_BASE_URL` で固定でき、未設�
   "file": "doc.md", "root": "rooms",
   "summary": { "total": 2, "by_scope": {"inline":1,"global":1}, "by_status": {"open":1,"resolved":1} },
   "comments": [
-    { "id": "c-001", "scope": "inline", "author": "reviewer", "body": "36 時間では？",
+    { "id": "c-001", "scope": "inline", "author": "reviewer", "date": "2026-11-26", "ts": "2026-11-26T17:19:13+09:00", "body": "36 時間では？",
       "status": "open", "anchor": {"heading_path":["## トークンの期限"],"snippet":"24 時間","occurrence":0},
       "context": {"heading_path":["## トークンの期限"],"line_range":[5,5]}, "orphan": false,
-      "replies": [{"author":"ai","body":"直しました"}] },
+      "replies": [{"author":"ai","date":"2026-11-26","ts":"2026-11-26T17:30:02+09:00","rev_id":"r-003","body":"直しました"}] },
     { "id": "c-002", "scope": "global", "body": "もう少し簡潔に", "status": "resolved", "context": null, "orphan": false }
   ]
 }
@@ -166,7 +166,7 @@ hint URL は環境変数 `MARKDOWN_REVIEWER_BASE_URL` で固定でき、未設�
 
 コメントを作成する（**ファイルが取り込み済み=review 状態であること**。draft は 409）。
 ボディ: `{ scope, body, author?, date?, group_id?, anchor?{heading_path,snippet,occurrence}, anchors?[] }`。
-`id` はサーバが採番（`c-NNN`）、`status` は `open` 既定。201 で作成コメントを返す。
+`id` はサーバが採番（`c-NNN`）、`status` は `open` 既定。`ts`（RFC3339・秒まで）もサーバが書き込み時刻で入れる（`date` は日付のみのまま。古いデータには `ts` が無いので、無いときは `date` を使う）。201 で作成コメントを返す。
 
 アンカー付きのコメントは、作成時点の正典本文でアンカーを解決できなければ **422** で拒否され、
 保存されない（複数アンカーの場合は全件が解決できないときのみ。`orphan` の定義と同じ）。
@@ -184,7 +184,7 @@ status / body を更新する。ボディは `{ "status": "resolved" }`（`open`
 
 ## POST /api/replies/*path?id=<id>
 
-コメントにスレッド返信を追加する。ボディ: `{ body, author?, date? }`。
+コメントにスレッド返信を追加する。ボディ: `{ body, author?, date? }`。返信にもサーバが `ts` を入れる。`mr apply` が本文を直したときは、同じ呼び出しで書いた返信に、その修正が作った版の id を `rev_id` として入れる（本文を直さない返信には無い）。
 resolved なコメントには追加できない（409。先に `?status=open` で reopen する）。
 
 ## GET /api/review/*path

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // reviewVersion is the schema version stamped into review.json.
@@ -66,7 +67,14 @@ type Anchor struct {
 type Reply struct {
 	Author string `json:"author,omitempty"`
 	Date   string `json:"date,omitempty"`
-	Body   string `json:"body"`
+	// Ts is the write time (RFC3339, seconds). Empty on data written before it
+	// existed; readers fall back to Date.
+	Ts   string `json:"ts,omitempty"`
+	Body string `json:"body"`
+	// RevID is the revision (history id) that `mr apply` appended in the same
+	// call as this reply, i.e. the body edit that came with it. Empty when the
+	// reply was written without a body edit.
+	RevID string `json:"rev_id,omitempty"`
 }
 
 // Comment is one review note stored in review.json. Anchor is nil for global
@@ -77,6 +85,7 @@ type Comment struct {
 	GroupID string   `json:"group_id,omitempty"`
 	Author  string   `json:"author,omitempty"`
 	Date    string   `json:"date,omitempty"`
+	Ts      string   `json:"ts,omitempty"`
 	Body    string   `json:"body"`
 	Status  string   `json:"status"`
 	Replies []Reply  `json:"replies,omitempty"`
@@ -156,6 +165,9 @@ func AddComment(root, relPath string, c Comment) (Comment, error) {
 	if c.Status == "" {
 		c.Status = StatusOpen
 	}
+	if c.Ts == "" {
+		c.Ts = time.Now().Format(time.RFC3339)
+	}
 	r.Comments = append(r.Comments, c)
 	if err := saveReview(root, relPath, r); err != nil {
 		return Comment{}, err
@@ -190,6 +202,9 @@ func AddReply(root, relPath, id string, reply Reply) (Comment, error) {
 	return mutateComment(root, relPath, id, func(c *Comment) error {
 		if c.Status == StatusResolved {
 			return ErrCommentResolved
+		}
+		if reply.Ts == "" {
+			reply.Ts = time.Now().Format(time.RFC3339)
 		}
 		c.Replies = append(c.Replies, reply)
 		return nil

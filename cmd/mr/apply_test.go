@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"markdown-reviewer/internal/reviewstore"
 )
@@ -82,6 +83,12 @@ func TestApply_EditsAndRepliesInOneCall(t *testing.T) {
 	if c.Status != reviewstore.StatusOpen {
 		t.Errorf("status = %q, apply must not resolve", c.Status)
 	}
+	if _, err = time.Parse(time.RFC3339, c.Replies[0].Ts); err != nil {
+		t.Errorf("reply ts = %q, want RFC3339: %v", c.Replies[0].Ts, err)
+	}
+	if _, err = time.Parse(time.RFC3339, c.Ts); err != nil {
+		t.Errorf("comment ts = %q, want RFC3339: %v", c.Ts, err)
+	}
 	if _, ok := reviewstore.ResolveAnchor(readBody(t, abs), *c.Anchor); !ok {
 		t.Errorf("anchor %+v no longer resolves after apply", *c.Anchor)
 	}
@@ -92,6 +99,9 @@ func TestApply_EditsAndRepliesInOneCall(t *testing.T) {
 	}
 	if revs[0].Author != "ai" {
 		t.Errorf("newest revision author = %q, want ai", revs[0].Author)
+	}
+	if c.Replies[0].RevID != revs[0].ID {
+		t.Errorf("reply rev_id = %q, want the apply revision %q", c.Replies[0].RevID, revs[0].ID)
 	}
 
 	// The AI's own edit must not trip the drift guard on the next write.
@@ -111,7 +121,10 @@ func TestApply_RepliesOnlyLeavesBodyUntouched(t *testing.T) {
 	}
 	c, _, _ := lookupComment(rel, "c-001")
 	if len(c.Replies) != 1 {
-		t.Errorf("replies = %+v, want 1", c.Replies)
+		t.Fatalf("replies = %+v, want 1", c.Replies)
+	}
+	if c.Replies[0].RevID != "" || c.Replies[0].Ts == "" {
+		t.Errorf("reply = %+v, want ts set and no rev_id without a body edit", c.Replies[0])
 	}
 }
 
