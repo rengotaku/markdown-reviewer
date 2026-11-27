@@ -44,6 +44,31 @@ describe("useThreadFocusLayout", () => {
     expect(useUIStore.getState().sidebarPinned).toBe(true);
   });
 
+  it("a new-comment draft holds focus without a selected thread (#425)", () => {
+    const { result } = renderHook(() =>
+      useThreadFocusLayout({ selectedId: null, paneOpen: true, draftOpen: true })
+    );
+    act(() => result.current.enterFocus());
+    expect(result.current.focused).toBe(true);
+  });
+
+  it("Esc typed in a textarea, or one already handled, does not exit (#425)", () => {
+    const { result } = setup();
+    act(() => result.current.enterFocus());
+    const ta = document.createElement("textarea");
+    document.body.appendChild(ta);
+    ta.focus();
+    act(() => esc(ta));
+    expect(result.current.focused).toBe(true);
+    ta.blur();
+    const ev = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    ev.preventDefault();
+    act(() => {
+      document.body.dispatchEvent(ev);
+    });
+    expect(result.current.focused).toBe(true);
+  });
+
   it("Esc exits; selecting again re-enters", () => {
     const { result } = setup();
     act(() => result.current.enterFocus());

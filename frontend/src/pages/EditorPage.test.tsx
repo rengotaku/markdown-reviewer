@@ -1760,83 +1760,126 @@ describe("EditorPage selection menu (#233)", () => {
     expect(screen.queryByTestId("editor-comment-menu")).not.toBeInTheDocument();
   });
 
-  it("メニューからコメント入力の吹き出しを開ける", async () => {
+  /** Selects "SLA遵" and opens the new-comment draft from the menu. */
+  async function openDraft() {
     const user = await openReadme();
     const ed = installEditor("<p>SLA遵守率 98%</p>");
-
     await act(async () => {
       ed.commands.setTextSelection({ from: 1, to: 5 });
     });
     await hoverAt(ed, 3);
     await user.click(await screen.findByTestId("editor-menu-add-comment"));
+    await screen.findByTestId("new-comment-draft");
+    return { user, ed };
+  }
 
-    // Beside the selection, not a modal over the document (#252).
-    await waitFor(() =>
-      expect(screen.getByTestId("comment-composer-popover")).toBeInTheDocument()
+  const pasteIntoDraft = (text: string) =>
+    fireEvent.paste(screen.getByTestId("comment-reply-input"), {
+      clipboardData: { getData: () => text },
+    });
+
+  it("メニューからコメントを付けると会話欄に下書きが開く (#425)", async () => {
+    await openDraft();
+
+    // In the thread column, with the quote — not a popover over the document.
+    expect(screen.getByTestId("comment-pane")).toContainElement(
+      screen.getByTestId("new-comment-draft")
     );
-    expect(screen.getByTestId("comment-body-input")).toBeInTheDocument();
+    expect(screen.getByTestId("new-comment-snippet")).toHaveTextContent("SLA遵");
+    expect(screen.getByTestId("comment-pane")).toHaveAttribute("data-focus", "true");
+    expect(screen.queryByTestId("comment-composer-popover")).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("コメント作成後は選択が残らない", async () => {
-    // A standing selection covers the highlight it just produced, and the
-    // hover bubble then offers 「コメント追加」 instead of showing the comment.
+  it("50 行のログを貼って保存すると、選択時のアンカーで作成して新しいスレッドを選ぶ (#425)", async () => {
+    const { http, HttpResponse } = await import("msw");
+    const { server } = await import("@/test/mocks/server");
+    let posted: Record<string, unknown> | null = null;
+    server.use(
+      http.post("http://localhost:8080/api/comments/*", async ({ request }) => {
+        posted = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "c-900" }, { status: 201 });
+      })
+    );
+    const { user, ed } = await openDraft();
+
+    const log = [
+      "$ make test",
+      ...Array.from({ length: 49 }, (_, i) => `line ${i}`),
+    ].join("\n");
+    pasteIntoDraft(log);
+    const input = screen.getByTestId("comment-reply-input") as HTMLTextAreaElement;
+    expect(input.value.startsWith("```log\n$ make test")).toBe(true);
+    expect(input.value).toContain("line 48");
+    expect(screen.getByTestId("paste-log-notice")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("comment-reply-submit"));
+
+    await waitFor(() => expect(posted).not.toBeNull());
+    const body = posted as unknown as {
+      scope: string;
+      body: string;
+      anchor: { snippet: string };
+    };
+    expect(body.scope).toBe("inline");
+    expect(body.body).toContain("```log");
+    expect(body.body).toContain("line 48");
+    expect(body.anchor.snippet).toContain("SLA遵");
+    // Selection is cleared and the draft is gone.
+    await waitFor(() =>
+      expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument()
+    );
+    expect(ed.state.selection.empty).toBe(true);
+  });
+
+  it("保存に失敗したら下書きを残す (#425)", async () => {
     const { http, HttpResponse } = await import("msw");
     const { server } = await import("@/test/mocks/server");
     server.use(
       http.post("http://localhost:8080/api/comments/*", () =>
-        HttpResponse.json({ id: "c-900" }, { status: 201 })
+        HttpResponse.json({ error: "boom" }, { status: 500 })
       )
     );
-    const user = await openReadme();
-    const ed = installEditor("<p>SLA遵守率 98%</p>");
-    await act(async () => {
-      ed.commands.setTextSelection({ from: 1, to: 5 });
-    });
-    await hoverAt(ed, 3);
-    await user.click(await screen.findByTestId("editor-menu-add-comment"));
-    await screen.findByTestId("comment-composer-popover");
+    const { user } = await openDraft();
 
-    await user.type(screen.getByTestId("comment-body-input"), "ここ直して");
-    await user.click(screen.getByTestId("comment-submit"));
-
-    await waitFor(() => expect(ed.state.selection.empty).toBe(true));
-  });
-
-  it("入力中に外側をクリックしても閉じない", async () => {
-    const user = await openReadme();
-    const ed = installEditor("<p>SLA遵守率 98%</p>");
-    await act(async () => {
-      ed.commands.setTextSelection({ from: 1, to: 5 });
-    });
-    await hoverAt(ed, 3);
-    await user.click(await screen.findByTestId("editor-menu-add-comment"));
-    await screen.findByTestId("comment-composer-popover");
-
-    await user.type(screen.getByTestId("comment-body-input"), "書きかけ");
-    fireEvent.mouseDown(document.body);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
-
-    expect(screen.getByTestId("comment-composer-popover")).toBeInTheDocument();
-  });
-
-  it("入力が空なら外側クリックで閉じる", async () => {
-    const user = await openReadme();
-    const ed = installEditor("<p>SLA遵守率 98%</p>");
-    await act(async () => {
-      ed.commands.setTextSelection({ from: 1, to: 5 });
-    });
-    await hoverAt(ed, 3);
-    await user.click(await screen.findByTestId("editor-menu-add-comment"));
-    await screen.findByTestId("comment-composer-popover");
-
-    fireEvent.mouseDown(document.body);
+    await user.type(screen.getByTestId("comment-reply-input"), "ここ直して");
+    await user.click(screen.getByTestId("comment-reply-submit"));
 
     await waitFor(() =>
-      expect(screen.queryByTestId("comment-composer-popover")).not.toBeInTheDocument()
+      expect(useToast.getState().toasts.some((t) => t.severity === "error")).toBe(true)
     );
+    expect(screen.getByTestId("new-comment-draft")).toBeInTheDocument();
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("ここ直して");
+  });
+
+  it("空の下書きはキャンセルで確認なしに捨てる (#425)", async () => {
+    const { user } = await openDraft();
+
+    await user.click(screen.getByTestId("comment-draft-cancel"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument()
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("入力のある下書きは Esc で破棄の確認を出し、取り消せば残る (#425)", async () => {
+    const { user } = await openDraft();
+    await user.type(screen.getByTestId("comment-reply-input"), "書きかけ");
+
+    await user.keyboard("{Escape}");
+
+    // Esc was the composer's: the pane is still in the focus layout.
+    expect(screen.getByTestId("comment-pane")).toHaveAttribute("data-focus", "true");
+    const pending = await waitFor(() => {
+      const p = useConfirm.getState().pending;
+      expect(p).not.toBeNull();
+      return p!;
+    });
+    await act(async () => {
+      pending.resolve(false);
+    });
+    expect(screen.getByTestId("new-comment-draft")).toBeInTheDocument();
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("書きかけ");
   });
 });
 
@@ -1981,7 +2024,8 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
   // #412: the highlight opens the reader without moving the body, and the
   // list brings the selected row into view.
   const scrolledElements = () =>
-    vi.mocked(Element.prototype.scrollIntoView).mock.instances as unknown as HTMLElement[];
+    vi.mocked(Element.prototype.scrollIntoView).mock
+      .instances as unknown as HTMLElement[];
   const inList = (el: HTMLElement) => !!el.closest('[data-testid="comment-list"]');
 
   it("#412: clicking the highlight shows the comment in the reader and scrolls nothing in the body", async () => {
@@ -2002,8 +2046,7 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
       await new Promise((r) => requestAnimationFrame(r));
     });
     const onBody = scrolledElements().filter(
-      (n) =>
-        ed.view.dom.contains(n) || n.classList.contains("comment-mark") || !inList(n)
+      (n) => ed.view.dom.contains(n) || n.classList.contains("comment-mark") || !inList(n)
     );
     expect(onBody).toHaveLength(0);
   });
@@ -2011,14 +2054,24 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
   // jsdom lays nothing out: the list box is 0-300, the row sits below it.
   function stubListBoxes() {
     const box = (top: number, bottom: number) =>
-      ({ top, bottom, left: 0, right: 300, width: 300, height: bottom - top, x: 0, y: top, toJSON() {} }) as DOMRect;
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-      function (this: HTMLElement) {
-        if (this.dataset.testid === "comment-list") return box(0, 300);
-        if (this.dataset.testid === "comment-item") return box(320, 380);
-        return box(0, 0);
-      }
-    );
+      ({
+        top,
+        bottom,
+        left: 0,
+        right: 300,
+        width: 300,
+        height: bottom - top,
+        x: 0,
+        y: top,
+        toJSON() {},
+      }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.dataset.testid === "comment-list") return box(0, 300);
+      if (this.dataset.testid === "comment-item") return box(320, 380);
+      return box(0, 0);
+    });
   }
 
   it("#412: clicking the highlight scrolls the list (not the page) so the row shows, every time", async () => {

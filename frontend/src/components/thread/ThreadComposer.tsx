@@ -1,4 +1,10 @@
-import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react";
+import {
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
@@ -18,6 +24,11 @@ interface Props {
   /** The pane the composer is docked in; its height bounds the grip. */
   paneRef: RefObject<HTMLElement | null>;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
+  /** Overrides for a new-comment draft (#425); replies keep the defaults. */
+  placeholder?: string;
+  submitLabel?: string;
+  /** Shows a cancel button and makes Esc inside the field call it. */
+  onCancel?: () => void;
 }
 
 /** #424: the reply field docked under the thread. Always shown (no ↩ to
@@ -32,6 +43,9 @@ export function ThreadComposer({
   onHeightChange,
   paneRef,
   textareaRef,
+  placeholder,
+  submitLabel = "返信",
+  onCancel,
 }: Props) {
   const drag = useRef<{ startY: number; startHeight: number } | null>(null);
   const [pasted, setPasted] = useState<LogInsertion | null>(null);
@@ -64,7 +78,15 @@ export function ThreadComposer({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
+    if (e.key === "Escape" && onCancel && !e.nativeEvent.isComposing) {
+      // defaultPrevented keeps the focus layout from also treating this Esc
+      // as "leave the conversation".
+      e.preventDefault();
+      onCancel();
+      return;
+    }
+    if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing)
+      return;
     e.preventDefault();
     if (!disabled && value.trim()) {
       setPasted(null);
@@ -120,11 +142,18 @@ export function ThreadComposer({
           "&:hover": { bgcolor: "action.selected" },
         }}
       />
-      <Box sx={{ px: 1.5, pt: 0.75, pb: 0.5, minHeight: 0 }} onPaste={onPaste} onKeyDown={onKeyDown}>
+      <Box
+        sx={{ px: 1.5, pt: 0.75, pb: 0.5, minHeight: 0 }}
+        onPaste={onPaste}
+        onKeyDown={onKeyDown}
+      >
         <TextField
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={disabled ? "解決済みのため返信できません" : "返信を入力（⌘Enter で返信）"}
+          placeholder={
+            placeholder ??
+            (disabled ? "解決済みのため返信できません" : "返信を入力（⌘Enter で返信）")
+          }
           disabled={disabled}
           multiline
           rows={1}
@@ -134,12 +163,28 @@ export function ThreadComposer({
           inputProps={{ "data-testid": "comment-reply-input" }}
           sx={{
             "& .MuiInputBase-root": { height: `${height}px`, alignItems: "flex-start" },
-            "& textarea": { typography: "body2", height: "100% !important", overflow: "auto !important" },
+            "& textarea": {
+              typography: "body2",
+              height: "100% !important",
+              overflow: "auto !important",
+            },
           }}
         />
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.5, minHeight: 28 }}>
+        <Box
+          sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.5, minHeight: 28 }}
+        >
           {pasted && <PasteLogNotice onUndo={undoPaste} />}
           <Box sx={{ flexGrow: 1 }} />
+          {onCancel && (
+            <Button
+              size="small"
+              color="inherit"
+              onClick={onCancel}
+              data-testid="comment-draft-cancel"
+            >
+              キャンセル
+            </Button>
+          )}
           <Button
             size="small"
             variant="contained"
@@ -150,7 +195,7 @@ export function ThreadComposer({
             }}
             data-testid="comment-reply-submit"
           >
-            返信
+            {submitLabel}
           </Button>
         </Box>
       </Box>

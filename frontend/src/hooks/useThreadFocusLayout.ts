@@ -37,6 +37,8 @@ interface Options {
   selectedId: string | null;
   /** Whether the comment pane is visible; focus makes no sense when hidden. */
   paneOpen: boolean;
+  /** A new-comment draft is open (#425): focus holds without a selection. */
+  draftOpen?: boolean;
 }
 
 /**
@@ -45,13 +47,17 @@ interface Options {
  * (outside inputs and overlays) or `exitFocus` returns to the normal layout.
  * Nothing here touches the persisted sidebar-pin preference.
  */
-export function useThreadFocusLayout({ selectedId, paneOpen }: Options) {
+export function useThreadFocusLayout({
+  selectedId,
+  paneOpen,
+  draftOpen = false,
+}: Options) {
   const [entered, setEntered] = useState(false);
   const paneRatio = useUIStore((s) => s.focusPaneRatio);
   const setPaneRatio = useUIStore((s) => s.setFocusPaneRatio);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const focused = entered && selectedId !== null && paneOpen;
+  const focused = entered && (selectedId !== null || draftOpen) && paneOpen;
 
   const enterFocus = useCallback(() => setEntered(true), []);
   const exitFocus = useCallback(() => setEntered(false), []);
@@ -96,5 +102,12 @@ export function useThreadFocusLayout({ selectedId, paneOpen }: Options) {
     [setPaneRatio]
   );
 
-  return { focused, enterFocus, exitFocus, paneRatio, containerRef, onDividerPointerDown };
+  return {
+    focused,
+    enterFocus,
+    exitFocus,
+    paneRatio,
+    containerRef,
+    onDividerPointerDown,
+  };
 }

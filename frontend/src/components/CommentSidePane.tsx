@@ -55,6 +55,7 @@ import { TurnFilter } from "./thread/TurnFilter";
 import { ThreadRowText } from "./thread/ThreadRowText";
 import { AI_TURN_ATTR, QuoteSelectionButton } from "./thread/QuoteSelectionButton";
 import { ThreadComposer } from "./thread/ThreadComposer";
+import { NewCommentDraft, type NewCommentDraftProps } from "./thread/NewCommentDraft";
 import { AiWaitingIndicator } from "./thread/AiWaitingIndicator";
 import { UnsentChip } from "./thread/UnsentChip";
 import { useUIStore } from "@/hooks/useUIStore";
@@ -462,6 +463,9 @@ interface Props {
   agentSentIds?: ReadonlyMap<string, number> | null;
   /** When that send happened (ms epoch). */
   agentSentAt?: number | null;
+  /** A new anchored comment being written (#425). Takes the reader's place;
+   *  null when none is open. */
+  newComment?: NewCommentDraftProps | null;
 }
 
 const NO_NEW_REPLIES: ReadonlyMap<string, number> = new Map();
@@ -540,6 +544,7 @@ export function CommentSidePane({
   agentNewReplies = NO_NEW_REPLIES,
   agentSentIds = null,
   agentSentAt = null,
+  newComment = null,
 }: Props) {
   const agentActivity = useMemo<AgentCardActivity>(
     () => ({
@@ -837,7 +842,10 @@ export function CommentSidePane({
           flexDirection: "column",
         }}
       >
-        {!reviewActive ? (
+        {newComment && (!reviewActive || comments.length === 0) ? (
+          // The first comment of a file (or one just ingested): no list yet.
+          <NewCommentDraft {...newComment} />
+        ) : !reviewActive ? (
           <Box sx={{ p: 2 }}>
             <Typography variant="body2" color="text.secondary">
               このファイルはまだレビュー対象ではありません。テキストを選択してこの上のコメント追加ボタン（吹き出しのアイコン／ファイル全体なら地球のアイコン）を押すと、自動で取り込んでレビューを開始します。
@@ -900,25 +908,29 @@ export function CommentSidePane({
                 onChange={setListHeightWanted}
               />
             )}
-            <CommentReader
-              comment={readerComment}
-              root={root}
-              filePath={filePath}
-              onJump={onJump}
-              jumpDisabled={
-                !readerComment ||
-                readerComment.scope === "global" ||
-                hasNoLiveAnchor(readerComment)
-              }
-              onCopyLink={handleCopyLink}
-              canCopyLink={canCopyLink}
-              onDelete={handleDelete}
-              onResolveToggle={onResolveToggle}
-              onReply={onReply}
-              onEdit={onEdit}
-              onEditReply={onEditReply}
-              onDeleteReply={onDeleteReply}
-            />
+            {newComment ? (
+              <NewCommentDraft {...newComment} />
+            ) : (
+              <CommentReader
+                comment={readerComment}
+                root={root}
+                filePath={filePath}
+                onJump={onJump}
+                jumpDisabled={
+                  !readerComment ||
+                  readerComment.scope === "global" ||
+                  hasNoLiveAnchor(readerComment)
+                }
+                onCopyLink={handleCopyLink}
+                canCopyLink={canCopyLink}
+                onDelete={handleDelete}
+                onResolveToggle={onResolveToggle}
+                onReply={onReply}
+                onEdit={onEdit}
+                onEditReply={onEditReply}
+                onDeleteReply={onDeleteReply}
+              />
+            )}
           </>
         )}
       </Box>
@@ -1079,97 +1091,99 @@ function ReaderCard({
       {unreadFrom === 0 && <UnreadDivider />}
       {!mainFolded && (
         <>
-      {/* #364: the comment's own entry gets the same bar as its replies
+          {/* #364: the comment's own entry gets the same bar as its replies
           (author, edit / delete on the right). */}
-      <ThreadEntryHeader
-        author={c.author}
-        turn={1}
-        time={formatTurnTime(c.ts, c.date)}
-        testid="comment-main-header"
-      >
-        {unsentToAi && replies === 0 && <UnsentChip testid="comment-unsent-to-ai" />}
-        {!editOpen && (
-          <>
-            <Tooltip
-              title={
-                aiOwned
-                  ? "AI のコメントは編集できません"
-                  : resolved
-                    ? "解決済みのため編集できません"
-                    : "コメントを編集"
-              }
-            >
-              <span>
-                <IconButton
-                  size="small"
-                  disabled={resolved || aiOwned}
-                  onClick={startEdit}
-                  aria-label="edit comment"
-                  data-testid="comment-edit"
-                  sx={{ p: 0.25 }}
+          <ThreadEntryHeader
+            author={c.author}
+            turn={1}
+            time={formatTurnTime(c.ts, c.date)}
+            testid="comment-main-header"
+          >
+            {unsentToAi && replies === 0 && <UnsentChip testid="comment-unsent-to-ai" />}
+            {!editOpen && (
+              <>
+                <Tooltip
+                  title={
+                    aiOwned
+                      ? "AI のコメントは編集できません"
+                      : resolved
+                        ? "解決済みのため編集できません"
+                        : "コメントを編集"
+                  }
                 >
-                  <EditOutlinedIcon sx={{ fontSize: CARD_ICON_SIZE }} />
-                </IconButton>
-              </span>
-            </Tooltip>
-            <Tooltip title={aiOwned ? "AI のコメントは削除できません" : "コメントを削除"}>
-              <span>
-                <IconButton
-                  size="small"
-                  disabled={aiOwned}
-                  onClick={() => onDelete(c.id)}
-                  aria-label="delete comment"
-                  data-testid="comment-delete"
-                  sx={{ p: 0.25 }}
+                  <span>
+                    <IconButton
+                      size="small"
+                      disabled={resolved || aiOwned}
+                      onClick={startEdit}
+                      aria-label="edit comment"
+                      data-testid="comment-edit"
+                      sx={{ p: 0.25 }}
+                    >
+                      <EditOutlinedIcon sx={{ fontSize: CARD_ICON_SIZE }} />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip
+                  title={aiOwned ? "AI のコメントは削除できません" : "コメントを削除"}
                 >
-                  <DeleteOutlineIcon sx={{ fontSize: CARD_ICON_SIZE }} />
-                </IconButton>
-              </span>
-            </Tooltip>
-          </>
-        )}
-      </ThreadEntryHeader>
+                  <span>
+                    <IconButton
+                      size="small"
+                      disabled={aiOwned}
+                      onClick={() => onDelete(c.id)}
+                      aria-label="delete comment"
+                      data-testid="comment-delete"
+                      sx={{ p: 0.25 }}
+                    >
+                      <DeleteOutlineIcon sx={{ fontSize: CARD_ICON_SIZE }} />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              </>
+            )}
+          </ThreadEntryHeader>
 
-      {editOpen && !resolved ? (
-        <Box sx={{ mt: 0.5 }}>
-          <TextField
-            value={editBody}
-            onChange={(e) => updateDraft({ editBody: e.target.value })}
-            multiline
-            minRows={2}
-            maxRows={RAIL_FIELD_MAX_ROWS}
-            sx={FIELD_SX}
-            onInput={keepFieldInView}
-            fullWidth
-            size="small"
-            autoFocus={focusForm}
-            inputProps={{ "data-testid": "comment-edit-input" }}
-          />
-          <Box sx={FORM_ACTIONS_SX}>
-            <Button size="small" onClick={() => updateDraft({ editOpen: false })}>
-              キャンセル
-            </Button>
-            <Button
-              size="small"
-              variant="contained"
-              onClick={submitEdit}
-              disabled={!editBody.trim()}
-              data-testid="comment-edit-submit"
-            >
-              更新
-            </Button>
-          </Box>
-        </Box>
-      ) : (
-        <Box {...(aiOwned ? { [AI_TURN_ATTR]: "" } : {})}>
-          <CollapsibleText
-            text={c.body}
-            testid="comment-body"
-            sx={{ mt: 0.5, wordBreak: "break-word" }}
-            clampDisabled
-          />
-        </Box>
-      )}
+          {editOpen && !resolved ? (
+            <Box sx={{ mt: 0.5 }}>
+              <TextField
+                value={editBody}
+                onChange={(e) => updateDraft({ editBody: e.target.value })}
+                multiline
+                minRows={2}
+                maxRows={RAIL_FIELD_MAX_ROWS}
+                sx={FIELD_SX}
+                onInput={keepFieldInView}
+                fullWidth
+                size="small"
+                autoFocus={focusForm}
+                inputProps={{ "data-testid": "comment-edit-input" }}
+              />
+              <Box sx={FORM_ACTIONS_SX}>
+                <Button size="small" onClick={() => updateDraft({ editOpen: false })}>
+                  キャンセル
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={submitEdit}
+                  disabled={!editBody.trim()}
+                  data-testid="comment-edit-submit"
+                >
+                  更新
+                </Button>
+              </Box>
+            </Box>
+          ) : (
+            <Box {...(aiOwned ? { [AI_TURN_ATTR]: "" } : {})}>
+              <CollapsibleText
+                text={c.body}
+                testid="comment-body"
+                sx={{ mt: 0.5, wordBreak: "break-word" }}
+                clampDisabled
+              />
+            </Box>
+          )}
         </>
       )}
 
@@ -1503,7 +1517,8 @@ function CommentList({
     const rowBox = row.getBoundingClientRect();
     const listBox = list.getBoundingClientRect();
     if (rowBox.top < listBox.top) list.scrollTop -= listBox.top - rowBox.top;
-    else if (rowBox.bottom > listBox.bottom) list.scrollTop += rowBox.bottom - listBox.bottom;
+    else if (rowBox.bottom > listBox.bottom)
+      list.scrollTop += rowBox.bottom - listBox.bottom;
   }, [revealRequest, selectedId, claimReveal]);
 
   return (

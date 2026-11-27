@@ -198,6 +198,19 @@ export function EditorPage() {
   const setCommentPaneOpen = useUIStore((s) => s.setCommentPaneOpen);
 
   const [railSelectedId, setRailSelectedId] = useState<string | null>(null);
+  // #425: a new anchored comment being written in the pane. `range` is the
+  // editor selection captured when it opened, so the anchors are computed
+  // against what the user picked even once focus moves into the pane. The
+  // body typed lives in the draft component; `newDraftBodyRef` only lets this
+  // page ask before throwing it away.
+  const [newDraft, setNewDraft] = useState<{
+    snippet: string;
+    heading: string;
+    range: { from: number; to: number };
+    /** The file the range belongs to. */
+    path: string | undefined;
+  } | null>(null);
+  const newDraftBodyRef = useRef("");
   // #421: selecting a thread collapses the tree and widens the pane.
   const {
     focused: threadFocused,
@@ -205,7 +218,11 @@ export function EditorPage() {
     paneRatio: focusPaneRatio,
     containerRef: layoutRef,
     onDividerPointerDown,
-  } = useThreadFocusLayout({ selectedId: railSelectedId, paneOpen: isCommentPaneOpen });
+  } = useThreadFocusLayout({
+    selectedId: railSelectedId,
+    paneOpen: isCommentPaneOpen,
+    draftOpen: newDraft !== null,
+  });
 
   // Pinned => always shown (push layout). Unpinned => shown only while the
   // hover-panel guard has the overlay open.
@@ -376,6 +393,11 @@ export function EditorPage() {
   const reviewActive = reviewState === "review";
 
   const activePath = activeFile?.path;
+  // The draft's range belongs to one document: switching files drops it
+  // (derived during render, React's pattern for state that follows a prop).
+  if (newDraft && newDraft.path !== activePath) {
+    setNewDraft(null);
+  }
   const activeFileRoot = activeFile?.root;
   const keyOf = (root: string | undefined, path: string) => `${root ?? ""}:${path}`;
   const fileKey = activePath ? keyOf(activeFileRoot, activePath) : "";
@@ -2519,7 +2541,7 @@ export function EditorPage() {
     setComposer(next);
   };
 
-  const openAnchoredComposer = (rect: DOMRect) => {
+  const openAnchoredComposer = () => {
     if (!editor) return;
     const { from, to, empty } = editor.state.selection;
     if (empty || from === to) {
@@ -2527,12 +2549,19 @@ export function EditorPage() {
       return;
     }
     const selectedText = editor.state.doc.textBetween(from, to, " ");
-    openComposer({
-      mode: "anchored",
+    hoverKey.current = null;
+    setHoverTarget(null);
+    const headingPath = computeAnchorsFromSelection(editor.state.doc, from, to)[0]
+      ?.heading_path;
+    newDraftBodyRef.current = "";
+    setNewDraft({
       snippet: buildTargetSnippet(selectedText),
-      rect,
+      heading: headingPath?.[headingPath.length - 1] ?? "",
       range: { from, to },
+      path: activeFile?.path,
     });
+    setCommentPaneOpen(true);
+    enterFocus();
   };
 
   const openGlobalComposer = (rect: DOMRect) =>
@@ -2564,13 +2593,13 @@ export function EditorPage() {
     }
   };
 
-  const handleAddCommentClick = (rect: DOMRect) => {
+  const handleAddCommentClick = () => {
     if (!editor) return;
     if (!reviewActive) {
-      void ingestThenOpen(() => openAnchoredComposer(rect));
+      void ingestThenOpen(openAnchoredComposer);
       return;
     }
-    openAnchoredComposer(rect);
+    openAnchoredComposer();
   };
 
   const handleAddGlobalClick = (rect: DOMRect) => {
@@ -2604,10 +2633,15 @@ export function EditorPage() {
   // Submit a new comment to the sidecar. The anchor(s) are derived from the
   // live ProseMirror doc so they resolve identically server-side against the
   // clean canonical body.
-  const handleCommentSubmit = async ({ body, scope }: ComposerSubmit) => {
+  // Resolves to the created comment's id for an anchored comment, null
+  // otherwise (including failure — the caller keeps the draft then).
+  const handleCommentSubmit = async (
+    { body, scope }: ComposerSubmit,
+    rangeOverride?: { from: number; to: number }
+  ): Promise<string | null> => {
     if (!editor || !activeFile) {
       closeComposer();
-      return;
+      return null;
     }
     // "edit" mode rewrites an existing body; the scope was fixed at creation
     // and the dialog emits none.
@@ -2618,11 +2652,12 @@ export function EditorPage() {
       } finally {
         closeComposer();
       }
-      return;
+      return null;
     }
     const date = todayISO();
     const path = activeFile.path;
     const root = activeFile.root;
+    let createdId: string | null = null;
 
     try {
       if (scope === "global") {
@@ -2630,14 +2665,14 @@ export function EditorPage() {
       } else {
         // anchored inline — anchor(s) cover every block the selection
         // touches (#162), not just the block holding the selection start.
-        const range = composer?.range;
+        const range = rangeOverride ?? composer?.range;
         const anchors = range
           ? computeAnchorsFromSelection(editor.state.doc, range.from, range.to)
           : [];
         if (!range || anchors.length === 0) {
           showToast("選択範囲のアンカーを特定できませんでした", "warning");
           closeComposer();
-          return;
+          return null;
         }
         // allowOrphan: the selection may cover text typed since the last
         // autosave, which the server cannot resolve against the file on disk
@@ -2672,6 +2707,7 @@ export function EditorPage() {
         // inside a selection" — so the new comment answered with 「コメント追加」
         // instead of showing itself.
         editor.commands.setTextSelection(range.to);
+        createdId = created.id;
       }
       refreshComments();
     } catch (err) {
@@ -2679,6 +2715,37 @@ export function EditorPage() {
     } finally {
       closeComposer();
     }
+    return createdId;
+  };
+
+  // #425: saving the draft uses the anchors of the selection it opened on.
+  // A failed save keeps the draft (and the log pasted into it); a saved one
+  // selects the new thread in the pane.
+  const handleDraftSubmit = async (body: string) => {
+    if (!newDraft || !body) return;
+    const id = await handleCommentSubmit({ body, scope: "inline" }, newDraft.range);
+    if (!id) return;
+    setNewDraft(null);
+    newDraftBodyRef.current = "";
+    setRailSelectedId(id);
+    enterFocus();
+    requestReveal(id);
+  };
+
+  // Cancel (button / Esc in the field) drops the draft and returns to the
+  // thread that was selected before. Asks only when there is text to lose.
+  const handleDraftCancel = async () => {
+    if (newDraftBodyRef.current.trim()) {
+      const ok = await confirm({
+        title: "コメントを破棄しますか？",
+        message: "入力中のコメントは保存されません。",
+        confirmLabel: "破棄する",
+        cancelLabel: "編集を続ける",
+      });
+      if (!ok) return;
+    }
+    setNewDraft(null);
+    newDraftBodyRef.current = "";
   };
 
   const handleDeleteComment = async (id: string) => {
@@ -3587,6 +3654,19 @@ export function EditorPage() {
           agentNewReplies={agentActivity.newReplies}
           agentSentIds={agentActivity.sentIds}
           agentSentAt={agentActivity.sentAt}
+          newComment={
+            newDraft
+              ? {
+                  snippet: newDraft.snippet,
+                  heading: newDraft.heading,
+                  onDraftChange: (v) => {
+                    newDraftBodyRef.current = v;
+                  },
+                  onSubmit: (b) => void handleDraftSubmit(b),
+                  onCancel: () => void handleDraftCancel(),
+                }
+              : null
+          }
         />
       </Box>
 
@@ -3627,9 +3707,7 @@ export function EditorPage() {
               onMouseDown={(e) => e.preventDefault()}
               // Anchored to the selection's own bubble, so the composer
               // opens where the user was already looking.
-              onClick={(e) =>
-                handleAddCommentClick(e.currentTarget.getBoundingClientRect())
-              }
+              onClick={handleAddCommentClick}
               data-testid="editor-menu-add-comment"
             >
               コメント追加
