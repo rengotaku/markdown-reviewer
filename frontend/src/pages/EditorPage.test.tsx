@@ -568,7 +568,7 @@ describe("EditorPage", () => {
     renderPage();
     await user.click(await screen.findByTestId("sidebar-file-README.md"));
     await waitFor(() =>
-      expect(allStatusOption()).toHaveAccessibleName(`すべて（2 件）を表示`)
+      expect(allStatusOption()).toHaveAccessibleName(`全部（2 件）を表示`)
     );
     // Nothing is known about what the AI has read before the first send.
     expect(screen.queryByTestId("editor-unsent-count")).toBeNull();
@@ -635,14 +635,14 @@ describe("EditorPage", () => {
     renderPage();
     await user.click(await screen.findByTestId("sidebar-file-README.md"));
     await waitFor(() =>
-      expect(allStatusOption()).toHaveAccessibleName(`すべて（2 件）を表示`)
+      expect(allStatusOption()).toHaveAccessibleName(`全部（2 件）を表示`)
     );
 
     await user.click(screen.getByTestId("editor-copy-review-command"));
     comments = [...comments, open("c3")];
     await user.click(screen.getByTestId("comment-pane-refresh"));
     await waitFor(() =>
-      expect(allStatusOption()).toHaveAccessibleName(`すべて（3 件）を表示`)
+      expect(allStatusOption()).toHaveAccessibleName(`全部（3 件）を表示`)
     );
     releaseSend();
 
@@ -1905,7 +1905,7 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
     // measured. Waiting on `comment-context-*` here, before the editor is
     // even installed, would never resolve.
     await waitFor(() =>
-      expect(allStatusOption()).toHaveAccessibleName(`すべて（1 件）を表示`)
+      expect(allStatusOption()).toHaveAccessibleName(`全部（1 件）を表示`)
     );
     const ed = installEditor("<h2>実績</h2><p>SLA遵守率 98%</p>");
     // Wait for the page to push the comment into the editor as a decoration.
@@ -2040,22 +2040,6 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("#412: a request handled earlier does not run again when the list is rebuilt", async () => {
-    const { user, ed } = await openWithComment(openComment);
-    const el = ed.view.dom.querySelector(".comment-mark") as HTMLElement;
-    stubListBoxes();
-    fireEvent.click(el, { clientX: 10, clientY: 10 });
-    await waitFor(() => expect(screen.getByTestId("comment-list").scrollTop).toBe(80));
-
-    // The reader picks the row directly, then the list is rebuilt by an empty
-    // filter and back: the old request must not scroll the new list.
-    await user.click(screen.getByTestId("comment-item"));
-    await user.click(screen.getByTestId("comment-filter-resolved"));
-    expect(screen.queryByTestId("comment-list")).toBeNull();
-    await user.click(screen.getByTestId("comment-filter-open"));
-    expect(screen.getByTestId("comment-list").scrollTop).toBe(0);
-  });
-
   it("#412: clicking a list row directly does not scroll the list", async () => {
     const { user } = await openWithComment(openComment);
     vi.mocked(Element.prototype.scrollIntoView).mockClear();
@@ -2115,7 +2099,7 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
 
   it("#412: a highlight whose row the status filter hides still opens the reader, without scrolling the list", async () => {
     const { user, ed } = await openWithComment(openComment);
-    await user.click(screen.getByTestId("comment-filter-resolved"));
+    await user.click(screen.getByTestId("comment-filter-done"));
     expect(screen.queryByTestId("comment-item")).toBeNull();
     const el = ed.view.dom.querySelector(".comment-mark") as HTMLElement;
     vi.mocked(Element.prototype.scrollIntoView).mockClear();
@@ -2129,7 +2113,7 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
       )
     );
     expect(scrolledElements()).toHaveLength(0);
-    expect(screen.getByTestId("comment-filter-resolved")).toHaveAttribute(
+    expect(screen.getByTestId("comment-filter-done")).toHaveAttribute(
       "aria-pressed",
       "true"
     );
@@ -2297,7 +2281,7 @@ describe("EditorPage jump to comment (#167)", () => {
     // their editor.
     await waitFor(() =>
       expect(allStatusOption()).toHaveAccessibleName(
-        `すべて（${comments.length} 件）を表示`
+        `全部（${comments.length} 件）を表示`
       )
     );
     return user;

@@ -44,7 +44,10 @@ import { CommentAuthor } from "./CommentAuthor";
 import { CommentId } from "./CommentId";
 import { GlobalCommentBadges, type GlobalBadgeKind } from "./GlobalCommentBadges";
 import { ListCollapseToggle } from "./thread/ListCollapseToggle";
-import { StatusFilterToggle, type StatusFilter } from "./StatusFilterToggle";
+import { TurnFilter } from "./thread/TurnFilter";
+import { ThreadRowText } from "./thread/ThreadRowText";
+import { useThreadKeyNav } from "../hooks/useThreadKeyNav";
+import { countByTurn, matchesTurn, type TurnFilterValue } from "../utils/threadTurn";
 import { GlobalCommentsDialog } from "./GlobalCommentsDialog";
 import { AgentActivityContext, type AgentCardActivity } from "./agentActivityContext";
 import { pulseSx } from "./pulseSx";
@@ -548,9 +551,8 @@ export function CommentSidePane({
     }
   };
 
-  // Unresolved by default (#253): the pane exists to show what still needs an
-  // answer, and a finished review is mostly resolved rows.
-  const [filter, setFilter] = useState<StatusFilter>("open");
+  // #422: opens on the threads waiting for the reader (formerly unresolved, #253).
+  const [filter, setFilter] = useState<TurnFilterValue>("mine");
   // #411: the list's height; the reader takes the rest. Not persisted.
   // The height the reader asked for by dragging, and the pane body's measured
   // height: the list is drawn at the asked height, held to what leaves the
@@ -584,14 +586,12 @@ export function CommentSidePane({
     () => (selectedId ? (comments.find((c) => c.id === selectedId) ?? null) : null),
     [comments, selectedId]
   );
-  const openCount = useMemo(
-    () => comments.filter((c) => c.status === "open").length,
-    [comments]
-  );
-  const resolvedCount = comments.length - openCount;
+  const turnCounts = useMemo(() => countByTurn(comments), [comments]);
+  // The selected thread stays listed even when the filter would hide it (a
+  // highlight click, a shared link), so its row can be found and moved from.
   const visible = useMemo(
-    () => (filter === "all" ? comments : comments.filter((c) => c.status === filter)),
-    [comments, filter]
+    () => comments.filter((c) => matchesTurn(c, filter) || c.id === selectedId),
+    [comments, filter, selectedId]
   );
   // Comments with no live anchor (全体スコープ / orphan) cannot open a popover
   // beside the text, so they never get a card in the rail below. #309 used
@@ -628,6 +628,10 @@ export function CommentSidePane({
         ),
     [visible, hasNoLiveAnchor]
   );
+  // #422: J / K walk the rows as listed; selecting goes through `onSelect`,
+  // the same path as a click (which enters the focus layout).
+  const listedIds = useMemo(() => anchored.map((c) => c.id), [anchored]);
+  useThreadKeyNav(listedIds, selectedId ?? null, onSelect);
   const globalComments = useMemo(
     () => visible.filter((c) => c.scope === "global" && !hasNoLiveAnchor(c)),
     [visible, hasNoLiveAnchor]
@@ -665,7 +669,7 @@ export function CommentSidePane({
       setSelectionSettled({ id: selectedId, unresolved: selectedUnresolved });
     }
     if (target && noLiveAnchor) {
-      if (filter !== "all" && target.status !== filter) setFilter("all");
+      if (!matchesTurn(target, filter)) setFilter("all");
       setGlobalDialogTab(
         target.scope === "global" && !hasNoLiveAnchor(target) ? "global" : "orphan"
       );
@@ -785,13 +789,7 @@ export function CommentSidePane({
         }}
         data-testid="comment-add-toolbar"
       >
-        <StatusFilterToggle
-          value={filter}
-          onChange={setFilter}
-          allCount={comments.length}
-          openCount={openCount}
-          resolvedCount={resolvedCount}
-        />
+        <TurnFilter value={filter} onChange={setFilter} counts={turnCounts} />
         <Box sx={{ flex: 1 }} />
         <GlobalCommentBadges
           globalCount={reviewActive ? globalComments.length : 0}
@@ -860,9 +858,11 @@ export function CommentSidePane({
               {visible.length === 0 ? (
                 <Box sx={{ p: 2 }}>
                   <Typography variant="body2" color="text.secondary">
-                    {filter === "open"
-                      ? "未解決のコメントはありません。"
-                      : "解決済みのコメントはありません。"}
+                    {filter === "mine"
+                      ? "あなたの番のコメントはありません。"
+                      : filter === "ai"
+                        ? "AI の番のコメントはありません。"
+                        : "完了したコメントはありません。"}
                   </Typography>
                 </Box>
               ) : anchored.length === 0 ? (
@@ -1439,19 +1439,7 @@ function CommentListRow({ comment: c, selected, onSelect }: CommentListRowProps)
         }}
       />
       <CommentId id={c.id} />
-      <Typography
-        variant="body2"
-        data-testid="comment-row-body"
-        sx={{
-          flex: 1,
-          minWidth: 0,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {firstLine(c.body)}
-      </Typography>
+      <ThreadRowText comment={c} />
       {newAiReplies > 0 && (
         <Chip
           label={`新着 ${newAiReplies}`}
@@ -1468,16 +1456,6 @@ function CommentListRow({ comment: c, selected, onSelect }: CommentListRowProps)
         />
       )}
     </Box>
-  );
-}
-
-/** The first non-empty line of a comment body, for a one-line row. */
-function firstLine(body: string): string {
-  return (
-    body
-      .split("\n")
-      .find((l) => l.trim() !== "")
-      ?.trim() ?? ""
   );
 }
 
