@@ -167,9 +167,13 @@ describe("CommentSidePane", () => {
     expect(screen.getByTestId("comment-filter-all")).toHaveAccessibleName(
       "全部（3 件）を表示"
     );
-    // #428: the buttons show short labels so they fit the narrow pane.
-    expect(screen.getByTestId("comment-filter-mine")).toHaveTextContent(/^あなた1$/);
-    expect(screen.getByTestId("comment-filter-ai")).toHaveTextContent(/^AI1$/);
+    // #430: the buttons show an icon and the count; the label is in the
+    // tooltip and the accessible name.
+    expect(screen.getByTestId("comment-filter-mine")).toHaveTextContent(/^1$/);
+    expect(screen.getByTestId("comment-filter-all")).toHaveTextContent(/^3$/);
+    await user.hover(screen.getByTestId("comment-filter-mine"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("あなたの番（1 件）");
+    await user.unhover(screen.getByTestId("comment-filter-mine"));
     const ids = () =>
       screen
         .getAllByTestId("comment-item")
