@@ -24,11 +24,11 @@ export interface AgentActivity {
   newReplies: ReadonlyMap<string, number>;
   /** Turn count per open comment id at this editor's last send; null before
    *  the first. Kept in the browser, so it survives a reload (#424). */
-  sentIds: ReadonlyMap<string, number> | null;
+  sentIds: ReadonlyMap<string, string> | null;
   /** When that send happened (ms epoch); null before the first. */
   sentAt: number | null;
   /** `sentIds`: the threads fixed just before the request went out. */
-  markSent: (sentIds: ReadonlyMap<string, number>) => void;
+  markSent: (sentIds: ReadonlyMap<string, string>) => void;
   /** The reader has seen the new replies; stop marking them. */
   acknowledge: () => void;
 }
@@ -97,7 +97,7 @@ export function useAgentStatus(
   );
 
   const markSent = useCallback(
-    (sentIds: ReadonlyMap<string, number>) => {
+    (sentIds: ReadonlyMap<string, string>) => {
       const now = Date.now();
       // Written even when another file is active by now: the send was for
       // this one, and it reads the snapshot back when it is opened again.

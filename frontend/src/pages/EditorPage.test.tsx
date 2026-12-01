@@ -1852,6 +1852,88 @@ describe("EditorPage selection menu (#233)", () => {
     expect(screen.getByTestId("comment-reply-input")).toHaveValue("ここ直して");
   });
 
+  it("保存の応答待ちに ⌘Enter を重ねても作成は 1 回だけ (#425)", async () => {
+    const { http, HttpResponse } = await import("msw");
+    const { server } = await import("@/test/mocks/server");
+    let posts = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    server.use(
+      http.post("http://localhost:8080/api/comments/*", async () => {
+        posts++;
+        await gate;
+        return HttpResponse.json({ id: "c-901" }, { status: 201 });
+      })
+    );
+    const { user } = await openDraft();
+    await user.type(screen.getByTestId("comment-reply-input"), "ここ直して");
+
+    await user.keyboard("{Meta>}{Enter}{Enter}{/Meta}");
+    await waitFor(() => expect(screen.getByTestId("comment-reply-submit")).toBeDisabled());
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    fireEvent.click(screen.getByTestId("comment-reply-submit"));
+    await act(async () => {
+      release();
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument()
+    );
+    expect(posts).toBe(1);
+  });
+
+  it("保存中に破棄・作り直した下書きは、遅れて届いた応答で消されない (#425)", async () => {
+    const { http, HttpResponse } = await import("msw");
+    const { server } = await import("@/test/mocks/server");
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    server.use(
+      http.post("http://localhost:8080/api/comments/*", async () => {
+        await gate;
+        return HttpResponse.json({ id: "c-902" }, { status: 201 });
+      })
+    );
+    const { user, ed } = await openDraft();
+    await user.type(screen.getByTestId("comment-reply-input"), "最初");
+    await user.click(screen.getByTestId("comment-reply-submit"));
+    await waitFor(() => expect(screen.getByTestId("comment-reply-submit")).toBeDisabled());
+
+    // Cancel while the save is out (confirm the discard), then open a new draft.
+    await user.click(screen.getByTestId("comment-draft-cancel"));
+    const pending = await waitFor(() => {
+      const p = useConfirm.getState().pending;
+      expect(p).not.toBeNull();
+      return p!;
+    });
+    await act(async () => {
+      pending.resolve(true);
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument()
+    );
+    await act(async () => {
+      ed.commands.setTextSelection({ from: 1, to: 5 });
+    });
+    await hoverAt(ed, 3);
+    await user.click(await screen.findByTestId("editor-menu-add-comment"));
+    await screen.findByTestId("new-comment-draft");
+    await user.type(screen.getByTestId("comment-reply-input"), "次の下書き");
+
+    await act(async () => {
+      release();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+    });
+
+    expect(screen.getByTestId("new-comment-draft")).toBeInTheDocument();
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("次の下書き");
+  });
+
   it("空の下書きはキャンセルで確認なしに捨てる (#425)", async () => {
     const { user } = await openDraft();
 

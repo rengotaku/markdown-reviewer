@@ -14,10 +14,19 @@ export function countHunks(rows: ReadonlyArray<DiffRow>): number {
 }
 
 export type RevisionChange =
-  | { kind: "ok"; prev: RevisionMeta; oldText: string; newText: string; hunks: number }
+  /** `hunks` is null when the texts are too large to diff while opening a thread. */
+  | { kind: "ok"; prev: RevisionMeta; oldText: string; newText: string; hunks: number | null }
   /** The revision before it is gone (revisions are capped) or it is the first. */
   | { kind: "no-prev" }
   | { kind: "error" };
+
+/** Above this many line pairs (old lines x new lines) the line diff is skipped
+ *  when a thread opens: it is O(n*m) and would freeze the page. */
+export const MAX_DIFF_CELLS = 4_000_000;
+/** Revision changes kept; the oldest is dropped past this. */
+export const MAX_CACHE_ENTRIES = 20;
+
+const lineCount = (text: string) => text.split("\n").length;
 
 const cache = new Map<string, Promise<RevisionChange>>();
 
@@ -36,7 +45,10 @@ async function load(path: string, revId: string, root?: string): Promise<Revisio
     prev,
     oldText: oldRev.content,
     newText: newRev.content,
-    hunks: countHunks(lineDiff(oldRev.content, newRev.content)),
+    hunks:
+      lineCount(oldRev.content) * lineCount(newRev.content) > MAX_DIFF_CELLS
+        ? null
+        : countHunks(lineDiff(oldRev.content, newRev.content)),
   };
 }
 
@@ -55,6 +67,10 @@ export function loadRevisionChange(
     return { kind: "error" };
   });
   cache.set(key, p);
+  if (cache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
   return p;
 }
 

@@ -51,4 +51,40 @@ describe("NewCommentDraft (#425)", () => {
     // defaultPrevented, so the focus layout's Esc handler leaves it alone.
     expect(notPrevented).toBe(false);
   });
+
+  it("starts from the body the page hands back on a remount", () => {
+    render(
+      <NewCommentDraft
+        snippet="s"
+        heading=""
+        getInitialBody={() => "残っていた本文"}
+        onDraftChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("残っていた本文");
+  });
+
+  it("does not submit while saving, and keeps the field editable", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(
+      <NewCommentDraft
+        snippet="s"
+        heading=""
+        getInitialBody={() => "本文"}
+        saving
+        onDraftChange={vi.fn()}
+        onSubmit={onSubmit}
+        onCancel={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("comment-reply-submit")).toBeDisabled();
+    await user.click(screen.getByTestId("comment-reply-input"));
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(onSubmit).not.toHaveBeenCalled();
+    await user.type(screen.getByTestId("comment-reply-input"), "追記");
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("本文追記");
+  });
 });

@@ -12,6 +12,11 @@ export interface NewCommentDraftProps {
   /** Reports every change so the page can refuse to discard unsent text
    *  without re-rendering per keystroke (#357). */
   onDraftChange: (next: string) => void;
+  /** The body to start from. Read once on mount, so a remount (the pane
+   *  re-rendering the draft elsewhere in its tree) keeps what was typed. */
+  getInitialBody?: () => string;
+  /** A save is in flight: the submit button and ⌘Enter are off. */
+  saving?: boolean;
   onSubmit: (body: string) => void;
   onCancel: () => void;
 }
@@ -24,10 +29,12 @@ export function NewCommentDraft({
   snippet,
   heading,
   onDraftChange,
+  getInitialBody,
+  saving = false,
   onSubmit,
   onCancel,
 }: NewCommentDraftProps) {
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(() => getInitialBody?.() ?? "");
   const height = useUIStore((s) => s.composerHeight);
   const setHeight = useUIStore((s) => s.setComposerHeight);
   const paneRef = useRef<HTMLDivElement | null>(null);
@@ -97,6 +104,7 @@ export function NewCommentDraft({
         placeholder="コメントを入力（⌘Enter で保存）"
         submitLabel="コメント"
         onCancel={onCancel}
+        submitDisabled={saving}
       />
     </Box>
   );

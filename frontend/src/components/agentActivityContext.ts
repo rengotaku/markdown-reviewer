@@ -9,7 +9,7 @@ export interface AgentCardActivity {
   /** Turn count per open comment id the last send handed over (#366, #424).
    *  A thread outside it, or with more turns, has something the AI has not
    *  been sent. */
-  sentIds: ReadonlyMap<string, number> | null;
+  sentIds: ReadonlyMap<string, string> | null;
   /** When that send happened (ms epoch). */
   sentAt: number | null;
 }

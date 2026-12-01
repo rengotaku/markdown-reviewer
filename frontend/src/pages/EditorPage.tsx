@@ -51,7 +51,7 @@ import { useDirChangeWatcher } from "@/hooks/useDirChangeWatcher";
 import { useChangedPaths } from "@/hooks/useChangedPaths";
 import { useServerEvents } from "@/hooks/useServerEvents";
 import { useAgentStatus } from "@/hooks/useAgentStatus";
-import { sentTurnCounts, unsentCount } from "@/utils/agentActivity";
+import { sentFingerprints, unsentCount } from "@/utils/agentActivity";
 import { AiSendButton } from "@/components/AiSendButton";
 import { AgentSummaryButton } from "@/components/AgentSummaryButton";
 import { useSummaries } from "@/hooks/useSummaries";
@@ -204,6 +204,8 @@ export function EditorPage() {
   // body typed lives in the draft component; `newDraftBodyRef` only lets this
   // page ask before throwing it away.
   const [newDraft, setNewDraft] = useState<{
+    /** Tells this draft from the next one opened on the same selection. */
+    id: number;
     snippet: string;
     heading: string;
     range: { from: number; to: number };
@@ -211,6 +213,15 @@ export function EditorPage() {
     path: string | undefined;
   } | null>(null);
   const newDraftBodyRef = useRef("");
+  const newDraftSeqRef = useRef(0);
+  // The draft as the latest render saw it, for a save that resolves later.
+  const newDraftRef = useRef(newDraft);
+  useEffect(() => {
+    newDraftRef.current = newDraft;
+  }, [newDraft]);
+  // Set synchronously on submit so a double ⌘Enter / click saves once.
+  const draftSavingRef = useRef<number | null>(null);
+  const [draftSavingId, setDraftSavingId] = useState<number | null>(null);
   // #421: selecting a thread collapses the tree and widens the pane.
   const {
     focused: threadFocused,
@@ -2487,7 +2498,7 @@ export function EditorPage() {
           // #366: what the AI will read is fixed here, before the round trip.
           // A comment written while the request is in flight may reach the
           // AI or not, so it stays "unsent" rather than claim a reply.
-          const handedOver = sentTurnCounts(comments);
+          const handedOver = sentFingerprints(comments);
           const result = await sendReviewCommand(activeFile.path, activeFile.root);
           if (result.sent) {
             agentActivity.markSent(handedOver);
@@ -2555,6 +2566,7 @@ export function EditorPage() {
       ?.heading_path;
     newDraftBodyRef.current = "";
     setNewDraft({
+      id: ++newDraftSeqRef.current,
       snippet: buildTargetSnippet(selectedText),
       heading: headingPath?.[headingPath.length - 1] ?? "",
       range: { from, to },
@@ -2722,9 +2734,24 @@ export function EditorPage() {
   // A failed save keeps the draft (and the log pasted into it); a saved one
   // selects the new thread in the pane.
   const handleDraftSubmit = async (body: string) => {
-    if (!newDraft || !body) return;
-    const id = await handleCommentSubmit({ body, scope: "inline" }, newDraft.range);
+    const draft = newDraft;
+    if (!draft || !body) return;
+    if (draftSavingRef.current === draft.id) return;
+    draftSavingRef.current = draft.id;
+    setDraftSavingId(draft.id);
+    let id: string | null = null;
+    try {
+      id = await handleCommentSubmit({ body, scope: "inline" }, draft.range);
+    } finally {
+      if (draftSavingRef.current === draft.id) {
+        draftSavingRef.current = null;
+        setDraftSavingId(null);
+      }
+    }
     if (!id) return;
+    // The draft may have been cancelled or replaced (another file, another
+    // selection) while the request was out: that one is not ours to clear.
+    if (newDraftRef.current?.id !== draft.id) return;
     setNewDraft(null);
     newDraftBodyRef.current = "";
     setRailSelectedId(id);
@@ -3662,6 +3689,8 @@ export function EditorPage() {
                   onDraftChange: (v) => {
                     newDraftBodyRef.current = v;
                   },
+                  getInitialBody: () => newDraftBodyRef.current,
+                  saving: draftSavingId === newDraft.id,
                   onSubmit: (b) => void handleDraftSubmit(b),
                   onCancel: () => void handleDraftCancel(),
                 }

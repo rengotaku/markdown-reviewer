@@ -8,10 +8,10 @@ afterEach(() => {
 
 describe("sent snapshot storage", () => {
   it("round-trips the send time and turn counts", () => {
-    writeSentSnapshot("r:a.md", { at: 42, turns: new Map([["c1", 2]]) });
+    writeSentSnapshot("r:a.md", { at: 42, turns: new Map([["c1", "2:abc"]]) });
     const back = readSentSnapshot("r:a.md");
     expect(back?.at).toBe(42);
-    expect([...(back?.turns ?? [])]).toEqual([["c1", 2]]);
+    expect([...(back?.turns ?? [])]).toEqual([["c1", "2:abc"]]);
   });
 
   it("keeps files apart", () => {

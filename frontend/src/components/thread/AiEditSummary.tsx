@@ -36,7 +36,7 @@ export function AiEditSummary({ revId, filePath, root }: Props) {
     };
   }, [filePath, revId, root]);
 
-  const label = change?.kind === "ok" ? `本文を ${change.hunks} か所変更` : "本文を変更";
+  const label = change?.kind === "ok" && change.hunks !== null ? `本文を ${change.hunks} か所変更` : "本文を変更";
   const disabledHint =
     change === null
       ? "読み込み中です"

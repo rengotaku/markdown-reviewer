@@ -460,7 +460,7 @@ interface Props {
   agentNewReplies?: ReadonlyMap<string, number>;
   /** Turn count per open comment id that send handed over (#366, #424); null
    *  before any send. */
-  agentSentIds?: ReadonlyMap<string, number> | null;
+  agentSentIds?: ReadonlyMap<string, string> | null;
   /** When that send happened (ms epoch). */
   agentSentAt?: number | null;
   /** A new anchored comment being written (#425). Takes the reader's place;

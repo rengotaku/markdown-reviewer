@@ -29,6 +29,9 @@ interface Props {
   submitLabel?: string;
   /** Shows a cancel button and makes Esc inside the field call it. */
   onCancel?: () => void;
+  /** A save is in flight: ⌘Enter and the button do nothing, the field stays
+   *  editable. */
+  submitDisabled?: boolean;
 }
 
 /** #424: the reply field docked under the thread. Always shown (no ↩ to
@@ -46,6 +49,7 @@ export function ThreadComposer({
   placeholder,
   submitLabel = "返信",
   onCancel,
+  submitDisabled = false,
 }: Props) {
   const drag = useRef<{ startY: number; startHeight: number } | null>(null);
   const [pasted, setPasted] = useState<LogInsertion | null>(null);
@@ -88,7 +92,7 @@ export function ThreadComposer({
     if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing)
       return;
     e.preventDefault();
-    if (!disabled && value.trim()) {
+    if (!disabled && !submitDisabled && value.trim()) {
       setPasted(null);
       onSubmit();
     }
@@ -188,7 +192,7 @@ export function ThreadComposer({
           <Button
             size="small"
             variant="contained"
-            disabled={disabled || !value.trim()}
+            disabled={disabled || submitDisabled || !value.trim()}
             onClick={() => {
               setPasted(null);
               onSubmit();

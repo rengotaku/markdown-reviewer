@@ -3,6 +3,7 @@ import { render, screen, within, waitFor, act, fireEvent } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { CommentSidePane } from "./CommentSidePane";
 import type { CommentJSON } from "@/api";
+import { threadFingerprint } from "@/utils/agentActivity";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -150,13 +151,26 @@ describe("CommentSidePane", () => {
       ],
     });
     expect(screen.getAllByTestId("comment-item")).toHaveLength(1);
-    expect(screen.getByTestId("comment-filter-mine")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTestId("comment-filter-mine")).toHaveAccessibleName("あなたの番（1 件）を表示");
-    expect(screen.getByTestId("comment-filter-ai")).toHaveAccessibleName("AI の番（1 件）を表示");
-    expect(screen.getByTestId("comment-filter-done")).toHaveAccessibleName("完了（1 件）を表示");
-    expect(screen.getByTestId("comment-filter-all")).toHaveAccessibleName("全部（3 件）を表示");
+    expect(screen.getByTestId("comment-filter-mine")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("comment-filter-mine")).toHaveAccessibleName(
+      "あなたの番（1 件）を表示"
+    );
+    expect(screen.getByTestId("comment-filter-ai")).toHaveAccessibleName(
+      "AI の番（1 件）を表示"
+    );
+    expect(screen.getByTestId("comment-filter-done")).toHaveAccessibleName(
+      "完了（1 件）を表示"
+    );
+    expect(screen.getByTestId("comment-filter-all")).toHaveAccessibleName(
+      "全部（3 件）を表示"
+    );
     const ids = () =>
-      screen.getAllByTestId("comment-item").map((el) => el.getAttribute("data-comment-id"));
+      screen
+        .getAllByTestId("comment-item")
+        .map((el) => el.getAttribute("data-comment-id"));
     expect(ids()).toEqual(["c1"]);
     await chooseStatus(user, "ai");
     expect(ids()).toEqual(["c2"]);
@@ -170,7 +184,12 @@ describe("CommentSidePane", () => {
     renderPane({
       selectedId: null,
       comments: [
-        comment("c1", { replies: [{ author: "alice", body: "r" }, { author: "ai", body: "r2" }] }),
+        comment("c1", {
+          replies: [
+            { author: "alice", body: "r" },
+            { author: "ai", body: "r2" },
+          ],
+        }),
       ],
     });
     const row = screen.getByTestId("comment-item");
@@ -185,7 +204,9 @@ describe("CommentSidePane", () => {
       comments: [comment("c1"), comment("c2", { author: "alice" })],
     });
     expect(
-      screen.getAllByTestId("comment-item").map((el) => el.getAttribute("data-comment-id"))
+      screen
+        .getAllByTestId("comment-item")
+        .map((el) => el.getAttribute("data-comment-id"))
     ).toEqual(["c1", "c2"]);
   });
 
@@ -780,10 +801,14 @@ describe("CommentSidePane reader (#411)", () => {
     expect(within(main).getByTestId("comment-edit")).toBeInTheDocument();
     expect(within(main).getByTestId("comment-delete")).toBeInTheDocument();
     expect(
-      within(within(reader).getByTestId("comment-reply-header")).getByTestId("turn-number")
+      within(within(reader).getByTestId("comment-reply-header")).getByTestId(
+        "turn-number"
+      )
     ).toHaveTextContent("#2");
     // No `ts` on this reply: its time falls back to `date`.
-    expect(within(reader).getByTestId("comment-reply-header")).toHaveTextContent("2026-05-21");
+    expect(within(reader).getByTestId("comment-reply-header")).toHaveTextContent(
+      "2026-05-21"
+    );
     expect(within(reader).getByTestId("comment-copy-link")).toBeInTheDocument();
 
     await user.type(within(reader).getByTestId("comment-reply-input"), "返信本文");
@@ -1294,7 +1319,10 @@ describe("CommentSidePane drafts survive the reader switching comments (#334)", 
 
   it("keeps a half-written edit when another comment is selected and the first is selected again (#411)", async () => {
     const user = userEvent.setup();
-    const props = { ...baseProps(), comments: [comment("c1", { author: "alice" }), comment("c2", { author: "alice" })] };
+    const props = {
+      ...baseProps(),
+      comments: [comment("c1", { author: "alice" }), comment("c2", { author: "alice" })],
+    };
     const { rerender } = render(<CommentSidePane {...props} selectedId="c1" />);
     await user.click(screen.getByTestId("comment-edit"));
     await user.type(screen.getByTestId("comment-edit-input"), " 追記");
@@ -1306,7 +1334,11 @@ describe("CommentSidePane drafts survive the reader switching comments (#334)", 
 
   it("clears the draft once the reply is sent", async () => {
     const user = userEvent.setup();
-    const props = { ...baseProps(), comments: [comment("c1", { author: "alice" })], selectedId: "c1" };
+    const props = {
+      ...baseProps(),
+      comments: [comment("c1", { author: "alice" })],
+      selectedId: "c1",
+    };
     render(<CommentSidePane {...props} />);
     await startReply(user, "送信する");
     await user.click(screen.getByTestId("comment-reply-submit"));
@@ -1381,7 +1413,9 @@ describe("CommentSidePane sent to AI (#366, #424)", () => {
     renderPane({
       comments: [comment("c1", { author: "alice" }), comment("c2")],
       selectedId: "c1",
-      agentSentIds: new Map([["c1", 1]]),
+      agentSentIds: new Map([
+        ["c1", threadFingerprint(comment("c1", { author: "alice" }))],
+      ]),
       agentSentAt: SENT_AT,
     });
     const reader = screen.getByTestId("comment-reader");
@@ -1395,7 +1429,9 @@ describe("CommentSidePane sent to AI (#366, #424)", () => {
     renderPane({
       comments: [comment("c1", { author: "alice" }), comment("c2", { author: "alice" })],
       selectedId: "c2",
-      agentSentIds: new Map([["c1", 1]]),
+      agentSentIds: new Map([
+        ["c1", threadFingerprint(comment("c1", { author: "alice" }))],
+      ]),
       agentSentAt: SENT_AT,
     });
     const reader = screen.getByTestId("comment-reader");
@@ -1405,7 +1441,9 @@ describe("CommentSidePane sent to AI (#366, #424)", () => {
       screen
         .getAllByTestId("comment-item")
         .find((el) => el.getAttribute("data-comment-id") === id)!;
-    expect(within(row("c2")).getByTestId("comment-row-unsent")).toHaveTextContent("未送信");
+    expect(within(row("c2")).getByTestId("comment-row-unsent")).toHaveTextContent(
+      "未送信"
+    );
   });
 
   it("marks a reply added after the send as unsent on the reply itself", () => {
@@ -1419,7 +1457,14 @@ describe("CommentSidePane sent to AI (#366, #424)", () => {
         }),
       ],
       selectedId: "c1",
-      agentSentIds: new Map([["c1", 2]]),
+      agentSentIds: new Map([
+        [
+          "c1",
+          threadFingerprint(
+            comment("c1", { replies: [{ author: "ai", body: "反映しました" }] })
+          ),
+        ],
+      ]),
       agentSentAt: SENT_AT,
     });
     const reader = screen.getByTestId("comment-reader");
@@ -1435,7 +1480,7 @@ describe("CommentSidePane sent to AI (#366, #424)", () => {
     renderPane({
       comments: [comment("c1", { replies: [{ author: "ai", body: "反映しました" }] })],
       selectedId: "c1",
-      agentSentIds: new Map([["c1", 1]]),
+      agentSentIds: new Map([["c1", "stale"]]),
       agentSentAt: SENT_AT,
     });
     expect(screen.queryByTestId("comment-awaiting-ai")).toBeNull();
