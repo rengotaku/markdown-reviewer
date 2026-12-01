@@ -48,7 +48,9 @@ export function TurnFilter({
       sx={{ height: 30, flexShrink: 0 }}
     >
       {OPTIONS.map(({ value: v, label, Icon }) => (
-        <Tooltip key={v} title={`${label}（${counts[v]} 件）`}>
+        // disableInteractive: the tooltip closes as the pointer leaves the
+        // button, so it never covers the 一覧を畳む toggle right below.
+        <Tooltip key={v} title={`${label}（${counts[v]} 件）`} disableInteractive>
           <ToggleButton
             value={v}
             aria-label={`${label}（${counts[v]} 件）を表示`}
