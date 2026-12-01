@@ -804,8 +804,21 @@ export function CommentSidePane({
         }}
         data-testid="comment-add-toolbar"
       >
-        <TurnFilter value={filter} onChange={setFilter} counts={turnCounts} />
-        <Box sx={{ flex: 1 }} />
+        {/* #428: the filter takes the leftover width and scrolls inside it,
+            so at the 320px minimum with 位置不明 shown and two-digit counts
+            the icons on the right are never pushed out of the clipped pane. */}
+        <Box
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            overflowX: "auto",
+            scrollbarWidth: "none",
+            "&::-webkit-scrollbar": { display: "none" },
+          }}
+          data-testid="comment-filter-scroll"
+        >
+          <TurnFilter value={filter} onChange={setFilter} counts={turnCounts} />
+        </Box>
         <GlobalCommentBadges
           globalCount={reviewActive ? globalComments.length : 0}
           orphanCount={orphanComments.length}
