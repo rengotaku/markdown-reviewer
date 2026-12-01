@@ -404,6 +404,12 @@ export function EditorPage() {
   const reviewActive = reviewState === "review";
 
   const activePath = activeFile?.path;
+  // The open file as of the latest render, for work that finishes after an
+  // await (#432): a selection must not land on a file the reader has left.
+  const activePathRef = useRef(activePath);
+  useEffect(() => {
+    activePathRef.current = activePath;
+  }, [activePath]);
   // The draft's range belongs to one document: switching files drops it
   // (derived during render, React's pattern for state that follows a prop).
   if (newDraft && newDraft.path !== activePath) {
@@ -2785,14 +2791,55 @@ export function EditorPage() {
     }
   };
 
-  const handleResolveToggle = async (id: string, next: "open" | "resolved") => {
+  // #432: open `id` in the reader and bring its row into view, as a list
+  // pick does. Skipped when the reader has since moved to another file.
+  const selectAfterResolve = (path: string, id: string | null) => {
+    if (activePathRef.current !== path) return;
+    setPendingJump(null);
+    if (id === null) {
+      setRailSelectedId(null);
+      setRevealRequest(null);
+      return;
+    }
+    setRailSelectedId(id);
+    enterFocus();
+    requestReveal(id);
+  };
+
+  const handleResolveToggle = async (
+    id: string,
+    next: "open" | "resolved",
+    afterSelect?: string | null
+  ) => {
     if (!activeFile) return;
+    const file = activeFile;
     try {
-      await setCommentStatus(activeFile.path, id, next, activeFile.root);
+      await setCommentStatus(file.path, id, next, file.root);
       refreshComments();
     } catch (err) {
       commentErr("状態の更新", err);
+      return;
     }
+    if (afterSelect === undefined) return;
+    // #432: the resolved thread leaves the reader; the toast takes it back.
+    selectAfterResolve(file.path, afterSelect);
+    showToast("解決済みにしました", "success", {
+      action: {
+        label: "元に戻す",
+        onClick: () => {
+          void (async () => {
+            try {
+              await setCommentStatus(file.path, id, "open", file.root);
+              refreshComments();
+            } catch (err) {
+              commentErr("状態の更新", err);
+              return;
+            }
+            selectAfterResolve(file.path, id);
+          })();
+        },
+      },
+    });
   };
 
   const handleEditComment = async (id: string, nextBody: string) => {

@@ -823,7 +823,44 @@ describe("CommentSidePane reader (#411)", () => {
     expect(h.onReply).toHaveBeenCalledWith("c1", "返信本文");
 
     await user.click(within(reader).getByTestId("comment-resolve-toggle"));
-    expect(h.onResolveToggle).toHaveBeenCalledWith("c1", "resolved");
+    // #432: the only listed thread was resolved, so the reader closes.
+    expect(h.onResolveToggle).toHaveBeenCalledWith("c1", "resolved", null);
+  });
+
+  describe("resolve moves on (#432)", () => {
+    const listed = () => [
+      comment("c1", { context: { heading_path: ["## Sec"], line_range: [1, 1] } }),
+      comment("c2", { context: { heading_path: ["## Sec"], line_range: [2, 2] } }),
+      comment("c3", { context: { heading_path: ["## Sec"], line_range: [3, 3] } }),
+    ];
+    const clickResolve = (user: ReturnType<typeof userEvent.setup>) =>
+      user.click(
+        within(screen.getByTestId("comment-reader")).getByTestId("comment-resolve-toggle")
+      );
+
+    it("resolving the open thread asks for the next listed one", async () => {
+      const user = userEvent.setup();
+      const h = renderPane({ comments: listed(), selectedId: "c2" });
+      await clickResolve(user);
+      expect(h.onResolveToggle).toHaveBeenCalledWith("c2", "resolved", "c3");
+    });
+
+    it("the last row falls back to the previous one", async () => {
+      const user = userEvent.setup();
+      const h = renderPane({ comments: listed(), selectedId: "c3" });
+      await clickResolve(user);
+      expect(h.onResolveToggle).toHaveBeenCalledWith("c3", "resolved", "c2");
+    });
+
+    it("reopening leaves the selection alone", async () => {
+      const user = userEvent.setup();
+      const comments = listed().map((c) =>
+        c.id === "c2" ? { ...c, status: "resolved" as const } : c
+      );
+      const h = renderPane({ comments, selectedId: "c2" });
+      await clickResolve(user);
+      expect(h.onResolveToggle).toHaveBeenCalledWith("c2", "open");
+    });
   });
 
   it("5. an ai-authored comment's edit/delete stay disabled (comment and reply)", () => {

@@ -61,7 +61,12 @@ import { UnsentChip } from "./thread/UnsentChip";
 import { useUIStore } from "@/hooks/useUIStore";
 import { insertQuote } from "@/utils/quoteReply";
 import { useThreadKeyNav } from "../hooks/useThreadKeyNav";
-import { countByTurn, matchesTurn, type TurnFilterValue } from "../utils/threadTurn";
+import {
+  countByTurn,
+  matchesTurn,
+  threadAfterResolve,
+  type TurnFilterValue,
+} from "../utils/threadTurn";
 import { GlobalCommentsDialog } from "./GlobalCommentsDialog";
 import { AgentActivityContext, type AgentCardActivity } from "./agentActivityContext";
 
@@ -430,7 +435,14 @@ interface Props {
   onAddComment: (anchor: DOMRect) => void;
   onAddGlobal: (anchor: DOMRect) => void;
   onDelete: (id: string) => void;
-  onResolveToggle: (id: string, next: "open" | "resolved") => void;
+  /** `afterSelect` is set when the open thread is resolved from the list
+   *  (#432): the thread to open next, or null to close the thread. Left out
+   *  when the selection should stay as it is. */
+  onResolveToggle: (
+    id: string,
+    next: "open" | "resolved",
+    afterSelect?: string | null
+  ) => void;
   onReply: (id: string, body: string) => void;
   onEdit: (id: string, body: string) => void;
   /** Edit one threaded reply's body, addressed by its 0-based index. */
@@ -647,6 +659,20 @@ export function CommentSidePane({
   // the same path as a click (which enters the focus layout).
   const listedIds = useMemo(() => anchored.map((c) => c.id), [anchored]);
   useThreadKeyNav(listedIds, selectedId ?? null, onSelect);
+  // #432: resolving the open thread moves on to the next listed one, so a
+  // resolved thread no longer lingers in the list and the reader (it stayed
+  // only because it was selected). Other resolves leave the selection alone.
+  const handleResolveToggle = useCallback(
+    (id: string, next: "open" | "resolved") => {
+      const afterSelect =
+        next === "resolved" && id === selectedId
+          ? threadAfterResolve(listedIds, id)
+          : undefined;
+      if (afterSelect === undefined) onResolveToggle(id, next);
+      else onResolveToggle(id, next, afterSelect);
+    },
+    [listedIds, selectedId, onResolveToggle]
+  );
   const globalComments = useMemo(
     () => visible.filter((c) => c.scope === "global" && !hasNoLiveAnchor(c)),
     [visible, hasNoLiveAnchor]
@@ -937,7 +963,7 @@ export function CommentSidePane({
                 onCopyLink={handleCopyLink}
                 canCopyLink={canCopyLink}
                 onDelete={handleDelete}
-                onResolveToggle={onResolveToggle}
+                onResolveToggle={handleResolveToggle}
                 onReply={onReply}
                 onEdit={onEdit}
                 onEditReply={onEditReply}

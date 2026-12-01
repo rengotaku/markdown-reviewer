@@ -4,10 +4,26 @@ import {
   countByTurn,
   firstSentence,
   matchesTurn,
+  threadAfterResolve,
   threadHeading,
   turnCount,
   turnOf,
 } from "./threadTurn";
+
+describe("threadAfterResolve (#432)", () => {
+  it("picks the next row", () => {
+    expect(threadAfterResolve(["a", "b", "c"], "b")).toBe("c");
+  });
+  it("falls back to the previous row at the end", () => {
+    expect(threadAfterResolve(["a", "b", "c"], "c")).toBe("b");
+  });
+  it("is null when the resolved row was the only one", () => {
+    expect(threadAfterResolve(["a"], "a")).toBeNull();
+  });
+  it("is undefined when the id is not listed", () => {
+    expect(threadAfterResolve(["a", "b"], "g1")).toBeUndefined();
+  });
+});
 
 const c = (overrides: Partial<CommentJSON> = {}): CommentJSON => ({
   id: "c1",
