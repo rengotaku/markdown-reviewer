@@ -166,6 +166,11 @@ function sameIdSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true;
 }
 
+/** One file across roots: the same relative path can sit under two roots. */
+function fileKeyOf(file: { root: string; path: string }): string {
+  return JSON.stringify([file.root, file.path]);
+}
+
 export function EditorPage() {
   const { active: activeRoot, roots, activePath: activeRootPath } = useActiveRoot();
   // Mirrors `activeRoot` into a ref so async handlers created at click time
@@ -404,6 +409,18 @@ export function EditorPage() {
   const reviewActive = reviewState === "review";
 
   const activePath = activeFile?.path;
+  // The open file and thread as of the latest render, for work that finishes
+  // after an await (#432): a selection must not land on a file the reader has
+  // left, nor replace a thread the reader picked meanwhile.
+  const activeFileKey = activeFile ? fileKeyOf(activeFile) : null;
+  const activeFileKeyRef = useRef(activeFileKey);
+  useEffect(() => {
+    activeFileKeyRef.current = activeFileKey;
+  }, [activeFileKey]);
+  const railSelectedIdRef = useRef(railSelectedId);
+  useEffect(() => {
+    railSelectedIdRef.current = railSelectedId;
+  }, [railSelectedId]);
   // The draft's range belongs to one document: switching files drops it
   // (derived during render, React's pattern for state that follows a prop).
   if (newDraft && newDraft.path !== activePath) {
@@ -2785,14 +2802,59 @@ export function EditorPage() {
     }
   };
 
-  const handleResolveToggle = async (id: string, next: "open" | "resolved") => {
+  // #432: open `id` in the reader and bring its row into view, as a list
+  // pick does. Skipped when the reader has since moved to another file
+  // (root and path: comment ids are numbered per file).
+  const selectAfterResolve = (file: { root: string; path: string }, id: string | null) => {
+    if (activeFileKeyRef.current !== fileKeyOf(file)) return;
+    setPendingJump(null);
+    if (id === null) {
+      setRailSelectedId(null);
+      setRevealRequest(null);
+      return;
+    }
+    setRailSelectedId(id);
+    enterFocus();
+    requestReveal(id);
+  };
+
+  const handleResolveToggle = async (
+    id: string,
+    next: "open" | "resolved",
+    afterSelect?: string | null
+  ) => {
     if (!activeFile) return;
+    const file = activeFile;
     try {
-      await setCommentStatus(activeFile.path, id, next, activeFile.root);
+      await setCommentStatus(file.path, id, next, file.root);
       refreshComments();
     } catch (err) {
       commentErr("状態の更新", err);
+      return;
     }
+    if (afterSelect === undefined) return;
+    // #432: the resolved thread leaves the reader; the toast takes it back.
+    // A thread the reader picked while the update was in flight stays put.
+    if (railSelectedIdRef.current === id) selectAfterResolve(file, afterSelect);
+    // The id names which thread the undo reopens: resolving twice in a row
+    // queues two toasts, and the one on screen is the earlier.
+    showToast(`${id} を解決済みにしました`, "success", {
+      action: {
+        label: "元に戻す",
+        onClick: () => {
+          void (async () => {
+            try {
+              await setCommentStatus(file.path, id, "open", file.root);
+              refreshComments();
+            } catch (err) {
+              commentErr("状態の更新", err);
+              return;
+            }
+            selectAfterResolve(file, id);
+          })();
+        },
+      },
+    });
   };
 
   const handleEditComment = async (id: string, nextBody: string) => {

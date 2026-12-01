@@ -34,6 +34,18 @@ export function countByTurn(
   return out;
 }
 
+/** The thread to open once the listed thread `id` is resolved (#432): the row
+ *  after it, else the row before it, else none. `undefined` when `id` is not
+ *  one of the listed rows (a global / orphan comment), so the selection stays. */
+export function threadAfterResolve(
+  listedIds: ReadonlyArray<string>,
+  id: string
+): string | null | undefined {
+  const i = listedIds.indexOf(id);
+  if (i === -1) return undefined;
+  return listedIds[i + 1] ?? listedIds[i - 1] ?? null;
+}
+
 /** The nearest heading's text, without its `#` marks; "" for none. */
 export function threadHeading(c: CommentJSON): string {
   if (c.scope === "global") return "";
