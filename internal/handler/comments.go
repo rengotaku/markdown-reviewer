@@ -31,6 +31,7 @@ type CommentJSON struct {
 	GroupID string               `json:"group_id,omitempty"`
 	Author  string               `json:"author,omitempty"`
 	Date    string               `json:"date,omitempty"`
+	Ts      string               `json:"ts,omitempty"`
 	Body    string               `json:"body"`
 	Status  string               `json:"status"`
 	Replies []reviewstore.Reply  `json:"replies,omitempty"`
@@ -64,7 +65,7 @@ type CommentsResponse struct {
 func buildCommentJSON(content string, c reviewstore.Comment) CommentJSON {
 	out := CommentJSON{
 		ID: c.ID, Scope: c.Scope, GroupID: c.GroupID,
-		Author: c.Author, Date: c.Date, Body: c.Body,
+		Author: c.Author, Date: c.Date, Ts: c.Ts, Body: c.Body,
 		Status: c.Status, Replies: c.Replies,
 		Anchor: c.Anchor, Anchors: c.Anchors,
 	}

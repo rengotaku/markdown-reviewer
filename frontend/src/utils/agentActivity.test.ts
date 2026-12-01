@@ -7,10 +7,14 @@ import {
   applyStatus,
   awaitsAiReply,
   emptyTracking,
+  isAwaitingSentReply,
+  isUnsent,
   newAiReplies,
   replyCounts,
+  threadFingerprint,
   unsentCount,
 } from "./agentActivity";
+import { sentSnapshotKey, writeSentSnapshot } from "./unsentSnapshot";
 
 const comment = (id: string, authors: string[]): CommentJSON => ({
   id,
@@ -182,13 +186,14 @@ describe("sent comments (#366)", () => {
       [comment("c1", []), resolved("c2")],
       1000
     );
-    expect([...(sent.sentIds ?? [])]).toEqual(["c1"]);
+    expect([...(sent.sentIds ?? [])]).toEqual([["c1", threadFingerprint(comment("c1", []))]]);
+    expect(sent.sentAt).toBe(1000);
   });
 
   it("keeps the set fixed before the request, not the list at the response", () => {
     const later = [comment("c1", []), comment("c2", [])];
-    const sent = applySent(emptyTracking(key), key, later, 1000, new Set(["c1"]));
-    expect([...(sent.sentIds ?? [])]).toEqual(["c1"]);
+    const sent = applySent(emptyTracking(key), key, later, 1000, new Map([["c1", "x"]]));
+    expect([...(sent.sentIds ?? [])]).toEqual([["c1", "x"]]);
   });
 
   it("keeps the sent set when the busy period ends", () => {
@@ -201,14 +206,76 @@ describe("sent comments (#366)", () => {
       1000 + SEND_GRACE_MS
     );
     expect(idle.busySince).toBeNull();
-    expect([...(idle.sentIds ?? [])]).toEqual(["c1"]);
+    expect([...(idle.sentIds ?? [])]).toEqual([["c1", threadFingerprint(comment("c1", []))]]);
   });
 
   it("counts open comments written after the send", () => {
-    const sentIds = new Set(["c1"]);
+    const sent = new Map([["c1", threadFingerprint(comment("c1", []))]]);
     expect(
-      unsentCount(sentIds, [comment("c1", []), comment("c2", []), resolved("c3")])
+      unsentCount(sent, [comment("c1", []), comment("c2", []), resolved("c3")])
     ).toBe(1);
+  });
+
+  it("counts a reply the reader added to a sent thread (#424)", () => {
+    const sent = new Map([["c1", threadFingerprint(comment("c1", ["ai"]))]]);
+    expect(unsentCount(sent, [comment("c1", ["ai"])])).toBe(0);
+    expect(unsentCount(sent, [comment("c1", ["ai", "kishira"])])).toBe(1);
+  });
+
+  it("does not count a thread whose last word is the AI's", () => {
+    const sent = new Map([["c1", "stale"]]);
+    expect(unsentCount(sent, [comment("c1", ["kishira", "ai"])])).toBe(0);
+  });
+
+  it("tells unsent from awaiting by the turn count at the send", () => {
+    const sent = new Map([["c1", threadFingerprint(comment("c1", ["kishira"]))]]);
+    const same = comment("c1", ["kishira"]);
+    const more = comment("c1", ["kishira", "kishira"]);
+    expect(isAwaitingSentReply(sent, same)).toBe(true);
+    expect(isUnsent(sent, same)).toBe(false);
+    expect(isAwaitingSentReply(sent, more)).toBe(false);
+    expect(isUnsent(sent, more)).toBe(true);
+  });
+
+  it("sees an edited reply even when the turn count is unchanged", () => {
+    const sentThread = comment("c1", ["kishira"]);
+    const sent = new Map([["c1", threadFingerprint(sentThread)]]);
+    const edited: CommentJSON = {
+      ...sentThread,
+      replies: [{ author: "kishira", body: "edited" }],
+    };
+    expect(isUnsent(sent, edited)).toBe(true);
+    expect(isAwaitingSentReply(sent, edited)).toBe(false);
+  });
+
+  it("sees a new comment that reuses a deleted comment's id", () => {
+    const sent = new Map([["c1", threadFingerprint(comment("c1", []))]]);
+    const reused: CommentJSON = { ...comment("c1", []), body: "something else" };
+    expect(isUnsent(sent, reused)).toBe(true);
+  });
+
+  it("treats an old count-only snapshot as unsent without crashing", () => {
+    window.localStorage.setItem(
+      sentSnapshotKey(key),
+      JSON.stringify({ at: 9, turns: { c1: 1 } })
+    );
+    try {
+      const t = emptyTracking(key);
+      expect(unsentCount(t.sentIds, [comment("c1", [])])).toBe(1);
+    } finally {
+      window.localStorage.removeItem(sentSnapshotKey(key));
+    }
+  });
+
+  it("restores the last send from the browser after a reload", () => {
+    writeSentSnapshot(key, { at: 5000, turns: new Map([["c1", "fp"]]) });
+    try {
+      const t = emptyTracking(key);
+      expect(t.sentAt).toBe(5000);
+      expect([...(t.sentIds ?? [])]).toEqual([["c1", "fp"]]);
+    } finally {
+      window.localStorage.removeItem(sentSnapshotKey(key));
+    }
   });
 
   it("knows nothing before the first send", () => {

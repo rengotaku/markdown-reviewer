@@ -46,6 +46,15 @@ interface UIState {
   /** Sidebar pixel width, adjustable via drag handle. Persisted across reloads. */
   sidebarWidth: number;
   setSidebarWidth: (w: number) => void;
+  /** Conversation-focus layout (#421): the comment pane's share of the
+   *  window width while a thread is open. Persisted so the dragged divider
+   *  survives reloads. */
+  focusPaneRatio: number;
+  setFocusPaneRatio: (r: number) => void;
+  /** Height in px of the thread reply composer (#424), dragged by its top
+   *  grip. Persisted. */
+  composerHeight: number;
+  setComposerHeight: (h: number) => void;
 }
 
 const STORAGE_KEY = "markdown-reviewer-ui";
@@ -67,6 +76,10 @@ export const useUIStore = create<UIState>()(
       setSidebarViewMode: (mode) => set({ sidebarViewMode: mode }),
       sidebarWidth: 280,
       setSidebarWidth: (w) => set({ sidebarWidth: w }),
+      focusPaneRatio: 0.5,
+      setFocusPaneRatio: (r) => set({ focusPaneRatio: r }),
+      composerHeight: 96,
+      setComposerHeight: (h) => set({ composerHeight: h }),
     }),
     {
       name: STORAGE_KEY,
@@ -80,6 +93,8 @@ export const useUIStore = create<UIState>()(
         sidebarWidth: state.sidebarWidth,
         sidebarPinned: state.sidebarPinned,
         isCommentPaneOpen: state.isCommentPaneOpen,
+        focusPaneRatio: state.focusPaneRatio,
+        composerHeight: state.composerHeight,
       }),
     }
   )

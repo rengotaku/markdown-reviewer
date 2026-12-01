@@ -1,7 +1,9 @@
 package reviewstore
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -601,5 +603,20 @@ func TestResolveAnchor_EscapedCodeDoesNotShadowProse(t *testing.T) {
 	}
 	if lr, ok := ResolveAnchor(content, Anchor{Snippet: `b \[y\]`}); !ok || lr[0] != 9 {
 		t.Fatalf("indented code literal: want line 9, got %v ok=%v", lr, ok)
+	}
+}
+
+func TestReview_LoadsLegacyWithoutTs(t *testing.T) {
+	var r Review
+	legacy := `{"comments":[{"id":"c-001","scope":"global","date":"2026-01-02","body":"b","status":"open","replies":[{"author":"ai","date":"2026-01-02","body":"r"}]}],"version":1}`
+	if err := json.Unmarshal([]byte(legacy), &r); err != nil {
+		t.Fatalf("legacy review must load: %v", err)
+	}
+	if r.Comments[0].Ts != "" || r.Comments[0].Replies[0].Ts != "" || r.Comments[0].Replies[0].RevID != "" {
+		t.Errorf("legacy data should have empty ts/rev_id: %+v", r.Comments[0])
+	}
+	out, _ := json.Marshal(r)
+	if strings.Contains(string(out), `"ts"`) || strings.Contains(string(out), "rev_id") {
+		t.Errorf("empty ts/rev_id must be omitted: %s", out)
 	}
 }

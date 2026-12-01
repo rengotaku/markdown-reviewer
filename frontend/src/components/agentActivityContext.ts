@@ -4,17 +4,18 @@ import { createContext } from "react";
  *  through context so every rail mode (aligned / list / icons) gets it
  *  without threading props through each layout. */
 export interface AgentCardActivity {
-  /** The AI is working on this file's comments after a send from here. */
-  replying: boolean;
   /** New AI replies per comment id since that work began. */
   newReplies: ReadonlyMap<string, number>;
-  /** Open comment ids the last send handed over (#366). A card outside it was
-   *  written after the send, so the AI working now has not read it. */
-  sentIds: ReadonlySet<string> | null;
+  /** Turn count per open comment id the last send handed over (#366, #424).
+   *  A thread outside it, or with more turns, has something the AI has not
+   *  been sent. */
+  sentIds: ReadonlyMap<string, string> | null;
+  /** When that send happened (ms epoch). */
+  sentAt: number | null;
 }
 
 export const AgentActivityContext = createContext<AgentCardActivity>({
-  replying: false,
   newReplies: new Map(),
   sentIds: null,
+  sentAt: null,
 });

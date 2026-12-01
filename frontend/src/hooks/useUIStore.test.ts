@@ -98,6 +98,8 @@ describe("useUIStore", () => {
       sidebarWidth: 360,
       sidebarPinned: true,
       isCommentPaneOpen: true,
+      focusPaneRatio: 0.5,
+      composerHeight: 96,
     });
   });
 });

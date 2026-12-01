@@ -86,15 +86,18 @@ func cmdApply(args []string) error {
 		return err
 	}
 
+	revID := ""
 	if updated != string(raw) {
-		if err := writeAppliedBody(root, rel, abs, raw, updated, author); err != nil {
+		id, err := writeAppliedBody(root, rel, abs, raw, updated, author)
+		if err != nil {
 			return err
 		}
+		revID = id
 	}
 
 	date := time.Now().Format("2006-01-02")
 	for _, r := range in.Replies {
-		if _, err := reviewstore.AddReply(root, rel, r.ID, reviewstore.Reply{Author: author, Date: date, Body: r.Body}); err != nil {
+		if _, err := reviewstore.AddReply(root, rel, r.ID, reviewstore.Reply{Author: author, Date: date, Body: r.Body, RevID: revID}); err != nil {
 			return fmt.Errorf("本文は反映済みですが、%s への返信で失敗しました: %w", r.ID, err)
 		}
 	}
@@ -196,7 +199,7 @@ func validateReplyTargets(root, rel string, replies []applyReply) error {
 // is still what we read, and records the result as a revision. Re-anchoring
 // before the write mirrors handler.WriteFile; if the compare-and-swap write
 // loses a race, review.json is rolled back the same way `mr restore` does.
-func writeAppliedBody(root, rel, abs string, raw []byte, updated, author string) error {
+func writeAppliedBody(root, rel, abs string, raw []byte, updated, author string) (string, error) {
 	if _, serr := reviewstore.SyncExternalEdit(root, rel, string(raw)); serr != nil {
 		fmt.Fprintln(os.Stderr, "mr: warning: external-edit sync failed: "+serr.Error())
 	}
@@ -205,32 +208,37 @@ func writeAppliedBody(root, rel, abs string, raw []byte, updated, author string)
 	// restore` could not reach a human edit that apply overwrites. No
 	// recovery point, no write.
 	if _, _, err := reviewstore.AppendRevision(root, rel, "external", reviewstore.StripAIHint(string(raw))); err != nil {
-		return fmt.Errorf("修正前の本文を履歴に残せないため、何も書き込んでいません: %w", err)
+		return "", fmt.Errorf("修正前の本文を履歴に残せないため、何も書き込んでいません: %w", err)
 	}
 	reviewPath, before, beforeExisted, err := snapshotReviewJSON(root, rel)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err = reviewstore.ReanchorOnSave(root, rel, string(raw), updated); err != nil {
-		return err
+		return "", err
 	}
 	_, after, afterExisted, err := snapshotReviewJSON(root, rel)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err = writeIfUnchangedSince(abs, files.Sha256Hex(raw), []byte(updated)); err != nil {
 		if rerr := restoreReviewJSON(reviewPath, before, beforeExisted, after, afterExisted); rerr != nil {
 			fmt.Fprintln(os.Stderr, "mr: warning: "+rerr.Error())
 		}
-		return fmt.Errorf("%s が書き込み中に変更されました。何も書き込んでいません。mr comments で読み直してから再実行してください: %w", rel, err)
+		return "", fmt.Errorf("%s が書き込み中に変更されました。何も書き込んでいません。mr comments で読み直してから再実行してください: %w", rel, err)
 	}
-	if _, _, err = reviewstore.AppendRevision(root, rel, author, reviewstore.StripAIHint(updated)); err != nil {
+	rev, recorded, err := reviewstore.AppendRevision(root, rel, author, reviewstore.StripAIHint(updated))
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "mr: warning: recording revision failed: "+err.Error())
+	}
+	revID := ""
+	if recorded {
+		revID = rev.ID
 	}
 	if err = reviewstore.RecordAppWrite(root, rel, updated); err != nil {
 		fmt.Fprintln(os.Stderr, "mr: warning: recording app write failed: "+err.Error())
 	}
-	return nil
+	return revID, nil
 }
 
 func replyIDs(replies []applyReply) string {

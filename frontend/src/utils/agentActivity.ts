@@ -1,5 +1,6 @@
 import type { AgentStatusResponse, CommentJSON } from "@/api";
 import { isAiAuthored } from "./commentPresentation";
+import { readSentSnapshot } from "./unsentSnapshot";
 
 /** After a send, the session can still report idle for a moment before it
  *  picks the command up. Within this window an idle answer does not end the
@@ -18,19 +19,47 @@ export interface AgentTracking {
   /** AI reply count per comment when the last busy period began; anything
    *  above it is new. Null once the reader has acknowledged them. */
   baseline: ReadonlyMap<string, number> | null;
-  /** Open comment ids at the last send from this editor (#366): the AI reads
-   *  these and only these. Null until this editor has sent for the file. */
-  sentIds: ReadonlySet<string> | null;
+  /** Thread fingerprint per open comment id at the last send from this editor (#366,
+   *  #424): the AI reads these threads as they were then. Null until this
+   *  editor has sent for the file. */
+  sentIds: ReadonlyMap<string, string> | null;
+  /** When that send happened (ms epoch); null with `sentIds`. */
+  sentAt: number | null;
 }
 
-export const emptyTracking = (key: string): AgentTracking => ({
-  key,
-  status: null,
-  busySince: null,
-  sentByUs: false,
-  baseline: null,
-  sentIds: null,
-});
+/** A fresh tracking picks up the last send kept in the browser, so a reload
+ *  still knows what the AI has been sent. */
+export const emptyTracking = (key: string): AgentTracking => {
+  const snapshot = readSentSnapshot(key);
+  return {
+    key,
+    status: null,
+    busySince: null,
+    sentByUs: false,
+    baseline: null,
+    sentIds: snapshot?.turns ?? null,
+    sentAt: snapshot?.at ?? null,
+  };
+};
+
+/** FNV-1a, 32 bit, as base36: short and stable, enough to tell edits apart. */
+function hashText(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+/** What the AI would read in the thread: the turn count plus a hash of the
+ *  comment body and each reply's author and body, in order. An edited reply or
+ *  a reused id changes it even when the count stays the same. */
+export function threadFingerprint(c: CommentJSON): string {
+  const replies = c.replies ?? [];
+  const parts = [c.body, ...replies.map((r) => `${r.author ?? ""}\u0001${r.body}`)];
+  return `${1 + replies.length}:${hashText(parts.join("\u0000"))}`;
+}
 
 const aiReplyCount = (c: CommentJSON) =>
   (c.replies ?? []).filter((r) => isAiAuthored(r.author)).length;
@@ -41,10 +70,11 @@ export function replyCounts(comments: ReadonlyArray<CommentJSON>): Map<string, n
   return new Map(comments.map((c) => [c.id, aiReplyCount(c)]));
 }
 
-/** Comments the AI still has to see: a send hands over every open comment, so
- *  each one is either in the last send or written after it. */
-export function openCommentIds(comments: ReadonlyArray<CommentJSON>): Set<string> {
-  return new Set(comments.filter((c) => c.status !== "resolved").map((c) => c.id));
+/** What a send hands over: every open comment, with its fingerprint now. */
+export function sentFingerprints(comments: ReadonlyArray<CommentJSON>): Map<string, string> {
+  return new Map(
+    comments.filter((c) => c.status !== "resolved").map((c) => [c.id, threadFingerprint(c)])
+  );
 }
 
 /** The thread ends with the reader, so a reply from the AI is still due (#372).
@@ -56,14 +86,32 @@ export function awaitsAiReply(c: CommentJSON): boolean {
   return !isAiAuthored(last);
 }
 
-/** Open comments written after the last send. Null when this editor hasn't
- *  sent for the file yet, so nothing is known about what the AI has read. */
+/** The thread has something the AI has not been sent (#424): it is open, it
+ *  ends with the reader, and it is not exactly as the last send left it (a new
+ *  comment, or a reply added or edited since). */
+export function isUnsent(
+  sent: ReadonlyMap<string, string>,
+  c: CommentJSON
+): boolean {
+  return c.status !== "resolved" && awaitsAiReply(c) && sent.get(c.id) !== threadFingerprint(c);
+}
+
+/** The thread was sent as it stands and the AI's reply is still due. */
+export function isAwaitingSentReply(
+  sent: ReadonlyMap<string, string>,
+  c: CommentJSON
+): boolean {
+  return c.status !== "resolved" && awaitsAiReply(c) && sent.get(c.id) === threadFingerprint(c);
+}
+
+/** Threads with something unsent. Null when this editor hasn't sent for the
+ *  file yet, so nothing is known about what the AI has read. */
 export function unsentCount(
-  sentIds: ReadonlySet<string> | null,
+  sent: ReadonlyMap<string, string> | null,
   comments: ReadonlyArray<CommentJSON>
 ): number | null {
-  if (!sentIds) return null;
-  return comments.filter((c) => c.status !== "resolved" && !sentIds.has(c.id)).length;
+  if (!sent) return null;
+  return comments.filter((c) => isUnsent(sent, c)).length;
 }
 
 /** AI replies added since `baseline`, per comment id. Comments that did not
@@ -132,8 +180,8 @@ export function applySent(
   key: string,
   comments: ReadonlyArray<CommentJSON>,
   now: number,
-  /** Open comments fixed before the request; defaults to those in `comments`. */
-  sentIds: ReadonlySet<string> = openCommentIds(comments)
+  /** Threads fixed before the request; defaults to those in `comments`. */
+  sentIds: ReadonlyMap<string, string> = sentFingerprints(comments)
 ): AgentTracking {
   // The send resolves after a network round trip. If another file is active
   // by then, this send no longer describes what is on screen.
@@ -146,6 +194,7 @@ export function applySent(
     sentByUs: true,
     baseline: replyCounts(comments),
     sentIds,
+    sentAt: now,
   };
 }
 

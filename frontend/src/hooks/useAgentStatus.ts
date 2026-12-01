@@ -7,6 +7,7 @@ import {
   newAiReplies,
   type AgentTracking,
 } from "@/utils/agentActivity";
+import { writeSentSnapshot } from "@/utils/unsentSnapshot";
 
 /** How often the recipient's state is polled while the tab is visible. The
  *  server reads small session files and runs `ps` per session, so a few
@@ -21,10 +22,13 @@ export interface AgentActivity {
   sentByUs: boolean;
   /** New AI replies per comment id since the last busy period began. */
   newReplies: ReadonlyMap<string, number>;
-  /** Open comment ids at this editor's last send; null before the first. */
-  sentIds: ReadonlySet<string> | null;
-  /** `sentIds`: the open comments fixed just before the request went out. */
-  markSent: (sentIds: ReadonlySet<string>) => void;
+  /** Turn count per open comment id at this editor's last send; null before
+   *  the first. Kept in the browser, so it survives a reload (#424). */
+  sentIds: ReadonlyMap<string, string> | null;
+  /** When that send happened (ms epoch); null before the first. */
+  sentAt: number | null;
+  /** `sentIds`: the threads fixed just before the request went out. */
+  markSent: (sentIds: ReadonlyMap<string, string>) => void;
   /** The reader has seen the new replies; stop marking them. */
   acknowledge: () => void;
 }
@@ -93,10 +97,12 @@ export function useAgentStatus(
   );
 
   const markSent = useCallback(
-    (sentIds: ReadonlySet<string>) => {
-      setTracking((prev) =>
-        applySent(prev, key, commentsRef.current, Date.now(), sentIds)
-      );
+    (sentIds: ReadonlyMap<string, string>) => {
+      const now = Date.now();
+      // Written even when another file is active by now: the send was for
+      // this one, and it reads the snapshot back when it is opened again.
+      writeSentSnapshot(key, { at: now, turns: sentIds });
+      setTracking((prev) => applySent(prev, key, commentsRef.current, now, sentIds));
     },
     [key]
   );
@@ -112,6 +118,7 @@ export function useAgentStatus(
     sentByUs: current.sentByUs,
     newReplies,
     sentIds: current.sentIds,
+    sentAt: current.sentAt,
     markSent,
     acknowledge,
   };
