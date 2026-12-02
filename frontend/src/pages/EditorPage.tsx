@@ -58,7 +58,7 @@ import { useSummaries } from "@/hooks/useSummaries";
 import { useServerConnection } from "@/hooks/useServerConnection";
 import { useConfirm } from "@/hooks/useConfirm";
 import { selectionMarkdownOf } from "@/components/tiptap/toolbar/selectionCopy";
-import { useToast, type ToastSeverity } from "@/hooks/useToast";
+import { useToast, type ToastPlacement, type ToastSeverity } from "@/hooks/useToast";
 import { useEditorPrefs } from "@/hooks/useEditorPrefs";
 import { computeLineNumbers } from "@/utils/lineNumbers";
 import { useUIStore } from "@/hooks/useUIStore";
@@ -532,10 +532,11 @@ export function EditorPage() {
    *
    * Deliberately silent on success: a toast every 10 seconds is noise, and the
    * tab's dirty marker already reports the state. The only thing it speaks up
-   * about is a write it refused or failed.
+   * about is a write it refused or failed. `placement` puts that notice
+   * beside the control that asked for the save (#434).
    */
   const autosave = useCallback(
-    async (fileId: string): Promise<boolean> => {
+    async (fileId: string, placement?: ToastPlacement): Promise<boolean> => {
       const file = useOpenFiles.getState().files.find((f) => f.id === fileId);
       if (!file) return false;
       if (!file.isDirty) return true;
@@ -574,13 +575,15 @@ export function EditorPage() {
           // the save button (which prompts for the overwrite).
           showToast(
             `「${file.name}」はエディタ外で変更されているため自動保存を中止しました。保存ボタンで上書きできます`,
-            "warning"
+            "warning",
+            { placement }
           );
           return false;
         }
         showToast(
           `自動保存に失敗しました: ${(err as Error).message ?? "unknown error"}`,
-          "error"
+          "error",
+          { placement }
         );
         return false;
       } finally {
@@ -2489,7 +2492,7 @@ export function EditorPage() {
       // edits next. Saves themselves no longer snapshot — autosave would burn
       // through the 20-revision cap and evict this very baseline.
       useEditorInstance.getState().flushPendingMarkdown();
-      const saved = await autosave(activeFile.id);
+      const saved = await autosave(activeFile.id, "top-right");
       if (saved) {
         try {
           const res = await createRevision(activeFile.path, activeFile.root);

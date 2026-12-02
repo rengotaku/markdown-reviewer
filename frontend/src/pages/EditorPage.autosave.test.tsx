@@ -183,6 +183,10 @@ describe("EditorPage autosave (#280)", () => {
     // save button.
     expect(useConfirm.getState().pending).toBeNull();
     expect(useOpenFiles.getState().files.find((f) => f.id === id)?.isDirty).toBe(true);
+    // #434: an idle autosave isn't answering a header button; it stays bottom-right.
+    expect(
+      useToast.getState().toasts.find((t) => t.message.includes("自動保存を中止"))?.placement
+    ).toBe("bottom-right");
   });
 });
 
@@ -217,6 +221,11 @@ describe("EditorPage revision boundary (#280)", () => {
     );
     expect(send).not.toHaveBeenCalled();
     expect(revision).not.toHaveBeenCalled();
+    // #434: every notice from the send, including the save it ran, shows
+    // top-right beside the header button.
+    const toasts = useToast.getState().toasts;
+    expect(toasts.some((t) => t.message.includes("自動保存を中止"))).toBe(true);
+    expect(toasts.map((t) => t.placement)).toEqual(toasts.map(() => "top-right"));
   });
 
   it("snapshots a version when the review command is copied", async () => {
