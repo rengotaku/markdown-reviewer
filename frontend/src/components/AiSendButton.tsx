@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -55,6 +55,15 @@ export function AiSendButton({
   onShowReplies,
 }: Props) {
   const elapsed = useElapsed(busySince);
+  // #434: closed on click, or it would cover the result toast shown below
+  // the header while the pointer is still on the button. It stays closed
+  // until the pointer leaves (or focus moves): swapping the icon for the
+  // spinner fires a fresh mouseover that would otherwise reopen it.
+  const [tipOpen, setTipOpen] = useState(false);
+  const tipSuppressed = useRef(false);
+  const releaseTip = () => {
+    tipSuppressed.current = false;
+  };
   const descId = useId();
   const name = status?.agent_id ? agentLabel(status.agent_id) : "";
   const state = status?.state ?? null;
@@ -92,14 +101,30 @@ export function AiSendButton({
       component="span"
       sx={{ position: "relative", display: "inline-flex", flexShrink: 0 }}
     >
-      <Tooltip title={title}>
-        <Box component="span" sx={{ display: "inline-flex" }}>
+      <Tooltip
+        title={title}
+        open={tipOpen}
+        onOpen={() => {
+          if (!tipSuppressed.current) setTipOpen(true);
+        }}
+        onClose={() => setTipOpen(false)}
+      >
+        <Box
+          component="span"
+          sx={{ display: "inline-flex" }}
+          onMouseLeave={releaseTip}
+          onBlur={releaseTip}
+        >
           <Button
             size="small"
             variant={isNone ? "outlined" : "contained"}
             color={isNone ? "inherit" : "primary"}
             disableElevation
-            onClick={onSend}
+            onClick={() => {
+              tipSuppressed.current = true;
+              setTipOpen(false);
+              onSend();
+            }}
             disabled={disabled || sending}
             aria-busy={sending || undefined}
             aria-label="AI へ送信"

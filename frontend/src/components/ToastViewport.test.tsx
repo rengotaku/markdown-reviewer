@@ -79,4 +79,21 @@ describe("ToastViewport", () => {
     expect(secondAlert).toHaveTextContent("「edit-me.md」を保存しました");
     expect(secondAlert).not.toBe(firstAlert);
   });
+
+  // #434: the send button's results show top-right, below the header row.
+  it("anchors a top-right toast at the top right and others at the bottom right", () => {
+    render(<ToastViewport />);
+    act(() => {
+      useToast.getState().show("送信しました", "success", { placement: "top-right" });
+    });
+    const top = screen.getByRole("alert").closest(".MuiSnackbar-root");
+    expect(top?.className).toContain("MuiSnackbar-anchorOriginTopRight");
+
+    act(() => {
+      useToast.setState({ toasts: [] });
+      useToast.getState().show("保存しました", "success");
+    });
+    const bottom = screen.getByRole("alert").closest(".MuiSnackbar-root");
+    expect(bottom?.className).toContain("MuiSnackbar-anchorOriginBottomRight");
+  });
 });

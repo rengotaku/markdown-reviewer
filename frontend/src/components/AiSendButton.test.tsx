@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { AiSendButton } from "./AiSendButton";
 import type { AgentStatusResponse } from "@/api";
 
@@ -25,6 +25,26 @@ function setup(
 const send = () => screen.getByTestId("editor-copy-review-command");
 
 describe("AiSendButton (#390)", () => {
+  // #434: the result toast shows just below the header; a tooltip left open
+  // under the pointer would cover it.
+  it("closes its tooltip when clicked", async () => {
+    const { onSend } = setup({ state: "idle", agent_id: "claude", session_name: "s" });
+    fireEvent.mouseOver(send());
+    expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+    fireEvent.click(send());
+    expect(onSend).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+    // The spinner swap fires another mouseover while the pointer is still on
+    // the button; the tooltip must not come back for it.
+    fireEvent.mouseOver(send());
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    // After the pointer leaves, hovering again shows it as usual.
+    fireEvent.mouseLeave(send().parentElement as HTMLElement);
+    fireEvent.mouseOver(send());
+    expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+  });
+
   it("has no text; aria-label and tooltip carry 'AI へ送信' and the state", async () => {
     setup({ state: "idle", agent_id: "claude", session_name: "s" });
     expect(send()).toHaveAccessibleName("AI へ送信");
@@ -103,6 +123,8 @@ describe("AiSendButton (#390)", () => {
     expect(send()).toHaveClass("MuiButton-outlined");
     fireEvent.click(send());
     expect(onSend).toHaveBeenCalledOnce();
+    // #434: after a click the tooltip waits for the pointer to leave.
+    fireEvent.mouseLeave(send().parentElement as HTMLElement);
     fireEvent.mouseOver(send());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "コマンドをコピー（送信先のセッションが見つかりません）"
