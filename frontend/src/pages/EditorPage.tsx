@@ -58,7 +58,7 @@ import { useSummaries } from "@/hooks/useSummaries";
 import { useServerConnection } from "@/hooks/useServerConnection";
 import { useConfirm } from "@/hooks/useConfirm";
 import { selectionMarkdownOf } from "@/components/tiptap/toolbar/selectionCopy";
-import { useToast } from "@/hooks/useToast";
+import { useToast, type ToastSeverity } from "@/hooks/useToast";
 import { useEditorPrefs } from "@/hooks/useEditorPrefs";
 import { computeLineNumbers } from "@/utils/lineNumbers";
 import { useUIStore } from "@/hooks/useUIStore";
@@ -2470,6 +2470,9 @@ export function EditorPage() {
   // arrives with the send's response.
   const [reviewHandoffBusy, setReviewHandoffBusy] = useState(false);
   const handleCopyReviewCommand = async () => {
+    // #434: the send button is in the header, so its results show top-right.
+    const notify = (message: string, severity: ToastSeverity) =>
+      showToast(message, severity, { placement: "top-right" });
     if (reviewHandoffPending.current) return;
     reviewHandoffPending.current = true;
     setReviewHandoffBusy(true);
@@ -2496,7 +2499,7 @@ export function EditorPage() {
           // The command itself is still valid and still worth copying — the AI
           // reads the file, not the history. Report the missing baseline and
           // carry on.
-          showToast(
+          notify(
             `バージョンの記録に失敗しました: ${(err as Error).message ?? "unknown error"}`,
             "warning"
           );
@@ -2505,7 +2508,7 @@ export function EditorPage() {
         // Autosave refused (external change) or failed: the AI would read
         // something other than what is on screen, and a snapshot here would
         // record the wrong baseline. It has already said why in its own toast.
-        showToast(
+        notify(
           "未保存の変更があるため、バージョンは記録していません（保存してから再度コピーしてください）",
           "warning"
         );
@@ -2519,7 +2522,7 @@ export function EditorPage() {
           const result = await sendReviewCommand(activeFile.path, activeFile.root);
           if (result.sent) {
             agentActivity.markSent(handedOver);
-            showToast(
+            notify(
               `コメント確認コマンドを送信しました${result.session_name ? `: ${result.session_name}` : ""}`,
               "success"
             );
@@ -2531,12 +2534,12 @@ export function EditorPage() {
       }
       try {
         await navigator.clipboard.writeText(cmd);
-        showToast(
+        notify(
           "直接送信できなかったため、コメント確認コマンドをコピーしました",
           "success"
         );
       } catch (err) {
-        showToast(
+        notify(
           `コピーに失敗しました: ${(err as Error).message ?? "unknown error"}`,
           "error"
         );

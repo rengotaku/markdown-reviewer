@@ -110,4 +110,20 @@ describe("useToast", () => {
     useToast.getState().show("新しいファイルを検出", "info");
     expect(useToast.getState().toasts).toHaveLength(2);
   });
+
+  // #434: a header button's toast shows top-right; the rest stay bottom-right.
+  it("places toasts bottom-right unless asked for top-right", () => {
+    useToast.getState().show("保存しました", "success");
+    useToast.getState().show("送信しました", "success", { placement: "top-right" });
+    expect(useToast.getState().toasts.map((t) => t.placement)).toEqual([
+      "bottom-right",
+      "top-right",
+    ]);
+  });
+
+  it("does not merge identical messages shown in different places", () => {
+    useToast.getState().show("同じ文言", "info");
+    useToast.getState().show("同じ文言", "info", { placement: "top-right" });
+    expect(useToast.getState().toasts).toHaveLength(2);
+  });
 });

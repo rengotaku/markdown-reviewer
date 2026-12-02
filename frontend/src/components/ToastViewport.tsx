@@ -2,6 +2,9 @@ import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import { useToast } from "@/hooks/useToast";
+import { BAR_HEIGHT } from "@/theme/dimensions";
+
+const TOP_OFFSET = BAR_HEIGHT * 2 + 8;
 
 export function ToastViewport() {
   const toasts = useToast((s) => s.toasts);
@@ -11,6 +14,7 @@ export function ToastViewport() {
   // Actionable toasts stay on screen longer — the user shouldn't have to race
   // to click the link before it auto-dismisses.
   const autoHide = current?.action ? 10000 : 5000;
+  const top = current?.placement === "top-right";
 
   return (
     <Snackbar
@@ -21,7 +25,11 @@ export function ToastViewport() {
         if (reason === "clickaway") return;
         if (current) dismiss(current.id);
       }}
-      anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+      anchorOrigin={{ vertical: top ? "top" : "bottom", horizontal: "right" }}
+      data-placement={current?.placement}
+      // #434: below the two bar rows (header, then tabs / comment filters),
+      // so the toast covers neither the button it answers nor those bars.
+      sx={top ? { top: { xs: TOP_OFFSET, sm: TOP_OFFSET } } : undefined}
     >
       {current ? (
         <Alert
