@@ -620,3 +620,80 @@ func TestReview_LoadsLegacyWithoutTs(t *testing.T) {
 		t.Errorf("empty ts/rev_id must be omitted: %s", out)
 	}
 }
+
+// #436: the editor turns a soft line break into a space, so a selection that
+// runs across it yields "line1 line2". It must resolve to the lines it covers.
+func TestResolveAnchor_AcrossSoftLineBreak(t *testing.T) {
+	content := "# 報告\n\n" + // 1-2
+		"前置き。発言録はAさんにも依頼しています。\n" + // 3
+		"来週中に終わらない場合は、12/11 にご連絡します。\n" + // 4
+		"以上です。\n" + // 5
+		"\n" + // 6
+		"## 別節\n\n" + // 7-8
+		"発言録はAさんにも依頼しています。\n" + // 9
+		"来週中に終わらない場合は、12/11 にご連絡します。\n" + // 10
+		"\n" + // 11
+		"- 項目の一行目\n  項目の二行目\n" + // 12-13
+		"\n" + // 14
+		"段落の終わり。\n\n次の段落の始まり。\n" // 15-17
+	cases := []struct {
+		name string
+		a    Anchor
+		want [2]int
+		ok   bool
+	}{
+		{"two lines", Anchor{Snippet: "依頼しています。 来週中に"}, [2]int{3, 4}, true},
+		{"three lines", Anchor{Snippet: "ご連絡します。 以上"}, [2]int{4, 5}, true},
+		{"second paragraph by occurrence", Anchor{Snippet: "依頼しています。 来週中に", Occurrence: 1}, [2]int{9, 10}, true},
+		{"heading gate", Anchor{Snippet: "依頼しています。 来週中に", HeadingPath: []string{"## 別節"}}, [2]int{9, 10}, true},
+		{"occurrence past the last match", Anchor{Snippet: "依頼しています。 来週中に", Occurrence: 2}, [2]int{}, false},
+		{"list item continuation", Anchor{Snippet: "一行目 項目の"}, [2]int{12, 13}, true},
+		{"not across a paragraph boundary", Anchor{Snippet: "終わり。 次の"}, [2]int{}, false},
+		{"single line still wins", Anchor{Snippet: "以上です。"}, [2]int{5, 5}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			lr, ok := ResolveAnchor(content, c.a)
+			if ok != c.ok || lr != c.want {
+				t.Errorf("ResolveAnchor(%q) = %v, %v; want %v, %v", c.a.Snippet, lr, ok, c.want, c.ok)
+			}
+		})
+	}
+}
+
+// #436: a hard line break is not a space in the editor, so lines it separates
+// are never joined; an occurrence below zero never resolves.
+func TestResolveAnchor_AcrossSoftLineBreak_Limits(t *testing.T) {
+	content := "前半  \n後半\n\n前半\n後半\n\nA。\nB。\n"
+	if lr, ok := ResolveAnchor(content, Anchor{Snippet: "前半 後半"}); !ok || lr != [2]int{4, 5} {
+		t.Errorf("hard break joined: got %v, %v; want [4 5], true", lr, ok)
+	}
+	if _, ok := ResolveAnchor(content, Anchor{Snippet: "A。 B", Occurrence: -1}); ok {
+		t.Error("negative occurrence resolved")
+	}
+}
+
+// #436: saving an edit outside a multi-line selection (or a heading rename)
+// must keep the selection's snippet instead of shrinking it to its first line.
+func TestReanchorReview_KeepsSnippetAcrossSoftLineBreak(t *testing.T) {
+	oldBody := "# 報告\n\n補足。対象A\n対象B\n"
+	cases := []struct{ name, newBody string }{
+		{"edit outside the selection", "# 報告\n\n追記。対象A\n対象B\n"},
+		{"heading renamed", "# 週報\n\n補足。対象A\n対象B\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := Anchor{Snippet: "対象A 対象B", HeadingPath: []string{"# 報告"}}
+			StampFingerprint(oldBody, &a)
+			review := Review{Comments: []Comment{{ID: "c-001", Anchor: &a}}}
+			out, _ := ReanchorReview(review, oldBody, c.newBody)
+			got := out.Comments[0].Anchor
+			if got.Snippet != "対象A 対象B" || got.Orphan {
+				t.Fatalf("anchor = %+v; want snippet kept and not orphan", *got)
+			}
+			if lr, ok := ResolveAnchor(c.newBody, *got); !ok || lr != [2]int{3, 4} {
+				t.Errorf("resolves to %v, %v; want [3 4], true", lr, ok)
+			}
+		})
+	}
+}

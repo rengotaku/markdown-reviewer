@@ -338,7 +338,7 @@ func reanchorOne(
 // to rebuildAt in that case.
 func rebuildPreservingSnippet(a Anchor, newCanonical string, newDoc renderedDoc, newIdx int) (Anchor, bool) {
 	if !strings.Contains(newDoc.text[newIdx], a.Snippet) {
-		return a, false
+		return rebuildAcrossSoftBreaks(a, newCanonical, newDoc, newIdx)
 	}
 	headingPath := a.HeadingPath
 	if headingPath != nil {
@@ -356,6 +356,42 @@ func rebuildPreservingSnippet(a Anchor, newCanonical string, newDoc renderedDoc,
 		return a, false
 	}
 	return candidate, true
+}
+
+// rebuildAcrossSoftBreaks is rebuildPreservingSnippet for a snippet that runs
+// across a soft line break (#436): newIdx is the first line the anchor
+// resolved to, and the snippet is kept when it still occurs in the paragraph
+// holding newIdx. Without this an edit elsewhere in the paragraph (or a
+// renamed heading above it) would make rebuildAt shrink the anchor to its
+// first line.
+func rebuildAcrossSoftBreaks(a Anchor, newCanonical string, newDoc renderedDoc, newIdx int) (Anchor, bool) {
+	para := [2]int{-1, -1}
+	for _, p := range newDoc.paras {
+		if p[0] <= newIdx && newIdx <= p[1] {
+			para = p
+			break
+		}
+	}
+	if para[0] < 0 {
+		return a, false
+	}
+	headingPath := a.HeadingPath
+	if headingPath != nil {
+		headingPath = append([]string(nil), newDoc.stacks[para[0]]...)
+	}
+	for occ := 0; ; occ++ {
+		candidate := Anchor{Snippet: a.Snippet, HeadingPath: headingPath, Occurrence: occ}
+		lr, ok := ResolveAnchor(newCanonical, candidate)
+		if !ok || lr[0]-1 > para[1] {
+			return a, false
+		}
+		if lr[0]-1 >= para[0] {
+			if fp, ok := FingerprintAt(newCanonical, candidate); ok {
+				candidate.LineFingerprint = fp
+			}
+			return candidate, true
+		}
+	}
 }
 
 // rebuildAt constructs a fresh anchor targeting newLines[newIdx] — snippet,

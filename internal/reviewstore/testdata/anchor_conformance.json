@@ -421,6 +421,22 @@
     ]
   },
   {
+    "name": "soft line break",
+    "markdown": "依頼しています。\n来週中に連絡します。\n以上です。\n\n- 項目の一行目\n  項目の二行目\n",
+    "anchors": [
+      {
+        "heading_path": [],
+        "snippet": "依頼しています。 来週中に連絡します。 以上です。",
+        "occurrence": 0
+      },
+      {
+        "heading_path": [],
+        "snippet": "項目の一行目 項目の二行目",
+        "occurrence": 0
+      }
+    ]
+  },
+  {
     "name": "frontmatter and hint",
     "markdown": "<!-- markdown-reviewer\n本文はクリーンです。\nCLI(推奨):  mr review <このファイルのパス>\n-->\n\n---\ntitle: x\nkind: y\n---\n\n# 見出し &gt; 1\n\n本文\n",
     "anchors": [
