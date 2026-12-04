@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -373,6 +374,9 @@ func resolveInDoc(doc renderedDoc, a Anchor) (lineRange [2]int, ok bool) {
 	if seen > 0 {
 		return [2]int{}, false
 	}
+	if lr, found := resolveAcrossSoftBreaks(doc, a, under); found {
+		return lr, true
+	}
 	bare := stripBlockMarkers(a.Snippet)
 	if bare == a.Snippet || bare == "" {
 		return [2]int{}, false
@@ -391,6 +395,46 @@ func resolveInDoc(doc renderedDoc, a Anchor) (lineRange [2]int, ok bool) {
 		return [2]int{}, false
 	}
 	return [2]int{match + 1, match + 1}, true
+}
+
+// resolveAcrossSoftBreaks finds a snippet that no single line contains but
+// that runs across a soft line break inside one paragraph (#436). The editor
+// holds such a paragraph as one text block whose soft breaks became spaces,
+// so a selection spanning two source lines yields "line1 line2". Here the
+// paragraph's lines are joined the same way and Occurrence counts matching
+// paragraphs — the editor counts per text block, and since no single line
+// matched, every match is necessarily one of these multi-line paragraphs.
+// The returned range covers only the lines the snippet actually touches.
+func resolveAcrossSoftBreaks(doc renderedDoc, a Anchor, under func(int) bool) (lineRange [2]int, ok bool) {
+	seen := 0
+	for _, p := range doc.paras {
+		if !under(p[0]) {
+			continue
+		}
+		var joined strings.Builder
+		starts := make([]int, 0, p[1]-p[0]+1)
+		for i := p[0]; i <= p[1]; i++ {
+			if i > p[0] {
+				joined.WriteByte(' ')
+			}
+			starts = append(starts, joined.Len())
+			joined.WriteString(strings.TrimSpace(doc.text[i]))
+		}
+		at := strings.Index(joined.String(), a.Snippet)
+		if at < 0 {
+			continue
+		}
+		if seen < a.Occurrence {
+			seen++
+			continue
+		}
+		lineAt := func(off int) int {
+			idx := sort.SearchInts(starts, off+1) - 1
+			return p[0] + idx
+		}
+		return [2]int{lineAt(at) + 1, lineAt(at+len(a.Snippet)-1) + 1}, true
+	}
+	return [2]int{}, false
 }
 
 // blockMarkerRe matches one leading block marker; see stripBlockMarkers.

@@ -42,6 +42,12 @@ type renderedDoc struct {
 	// stacks[i] is the heading path in effect on line i, each entry carrying
 	// its `#` prefix (`## 認証`). A heading's own lines include itself.
 	stacks [][]string
+	// paras lists the 0-indexed [first, last] lines of every paragraph that
+	// spans more than one source line. The editor holds such a paragraph as
+	// one text block with each soft line break turned into a space, so a
+	// selection can run across the break (#436); resolveInDoc matches those
+	// snippets against the paragraph's lines joined by a space.
+	paras [][2]int
 }
 
 var mdParser = goldmark.New(
@@ -171,12 +177,17 @@ func renderDoc(content string) renderedDoc {
 		}
 		switch n := n.(type) {
 		case *ast.Heading:
-			first, inline := r.renderBlock(n)
+			first, _, inline := r.renderBlock(n)
 			if first >= 0 {
 				headings = append(headings, heading{text: strings.TrimSpace(inline), line: first, level: n.Level})
 			}
 			return ast.WalkSkipChildren, nil
-		case *ast.Paragraph, *ast.TextBlock, *east.TableCell:
+		case *ast.Paragraph, *ast.TextBlock:
+			if first, last, _ := r.renderBlock(n); first >= 0 && last > first {
+				doc.paras = append(doc.paras, [2]int{first, last})
+			}
+			return ast.WalkSkipChildren, nil
+		case *east.TableCell:
 			r.renderBlock(n)
 			return ast.WalkSkipChildren, nil
 		}
@@ -242,11 +253,11 @@ func (r *lineRenderer) emit(line int, s string, cellStart bool) {
 }
 
 // renderBlock writes n's inline content to the lines it comes from and
-// returns the first line it touched (-1 when it has no content) together
-// with its whole inline text.
-func (r *lineRenderer) renderBlock(n ast.Node) (int, string) {
+// returns the first and last lines it touched (both -1 when it has no
+// content) together with its whole inline text.
+func (r *lineRenderer) renderBlock(n ast.Node) (int, int, string) {
 	_, isCell := n.(*east.TableCell)
-	first := -1
+	first, last := -1, -1
 	var all strings.Builder
 	cellStart := isCell
 	write := func(offset int, s string) {
@@ -257,6 +268,7 @@ func (r *lineRenderer) renderBlock(n ast.Node) (int, string) {
 		if first < 0 {
 			first = line
 		}
+		last = line
 		r.emit(line, s, cellStart)
 		cellStart = false
 		all.WriteString(s)
@@ -268,7 +280,7 @@ func (r *lineRenderer) renderBlock(n ast.Node) (int, string) {
 		}
 	}
 	r.inline(n, write)
-	return first, all.String()
+	return first, last, all.String()
 }
 
 // inline walks n's inline children in document order, writing each piece of
@@ -283,8 +295,9 @@ func (r *lineRenderer) inline(n ast.Node, write func(offset int, s string)) {
 			} else {
 				write(c.Segment.Start, renderText(v))
 			}
-			// A soft line break separates two source lines, which are
-			// matched separately; nothing to add.
+			// A soft line break separates two source lines. Each line is
+			// matched on its own; a snippet running across the break is
+			// matched against doc.paras instead (#436).
 		case *ast.String:
 			off := r.offsetNear(c, nil)
 			if c.IsCode() || c.IsRaw() {

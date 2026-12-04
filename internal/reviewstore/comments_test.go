@@ -620,3 +620,43 @@ func TestReview_LoadsLegacyWithoutTs(t *testing.T) {
 		t.Errorf("empty ts/rev_id must be omitted: %s", out)
 	}
 }
+
+// #436: the editor turns a soft line break into a space, so a selection that
+// runs across it yields "line1 line2". It must resolve to the lines it covers.
+func TestResolveAnchor_AcrossSoftLineBreak(t *testing.T) {
+	content := "# 報告\n\n" + // 1-2
+		"前置き。発言録はAさんにも依頼しています。\n" + // 3
+		"来週中に終わらない場合は、12/11 にご連絡します。\n" + // 4
+		"以上です。\n" + // 5
+		"\n" + // 6
+		"## 別節\n\n" + // 7-8
+		"発言録はAさんにも依頼しています。\n" + // 9
+		"来週中に終わらない場合は、12/11 にご連絡します。\n" + // 10
+		"\n" + // 11
+		"- 項目の一行目\n  項目の二行目\n" + // 12-13
+		"\n" + // 14
+		"段落の終わり。\n\n次の段落の始まり。\n" // 15-17
+	cases := []struct {
+		name string
+		a    Anchor
+		want [2]int
+		ok   bool
+	}{
+		{"two lines", Anchor{Snippet: "依頼しています。 来週中に"}, [2]int{3, 4}, true},
+		{"three lines", Anchor{Snippet: "ご連絡します。 以上"}, [2]int{4, 5}, true},
+		{"second paragraph by occurrence", Anchor{Snippet: "依頼しています。 来週中に", Occurrence: 1}, [2]int{9, 10}, true},
+		{"heading gate", Anchor{Snippet: "依頼しています。 来週中に", HeadingPath: []string{"## 別節"}}, [2]int{9, 10}, true},
+		{"occurrence past the last match", Anchor{Snippet: "依頼しています。 来週中に", Occurrence: 2}, [2]int{}, false},
+		{"list item continuation", Anchor{Snippet: "一行目 項目の"}, [2]int{12, 13}, true},
+		{"not across a paragraph boundary", Anchor{Snippet: "終わり。 次の"}, [2]int{}, false},
+		{"single line still wins", Anchor{Snippet: "以上です。"}, [2]int{5, 5}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			lr, ok := ResolveAnchor(content, c.a)
+			if ok != c.ok || lr != c.want {
+				t.Errorf("ResolveAnchor(%q) = %v, %v; want %v, %v", c.a.Snippet, lr, ok, c.want, c.ok)
+			}
+		})
+	}
+}

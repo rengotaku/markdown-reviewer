@@ -26,8 +26,10 @@ import { computeAnchorAtBlock, extractAnchorBlocks, type PmAnchor } from "./pmAn
  *     Go test then checks the new anchors
  *   - backend resolution changes → the Go test fails on the committed fixture
  *
- * Each case keeps one block per source line: the backend resolves per line,
- * and a selection never spans a soft line break in practice.
+ * Most cases keep one block per source line. "soft line break" is the
+ * exception: the editor holds that paragraph as one block whose breaks became
+ * spaces, and a selection across the break (#436) yields exactly such a
+ * whole-block snippet, which the backend matches across the paragraph's lines.
  */
 
 // vitest runs from frontend/ (jsdom gives import.meta.url a non-file scheme).
@@ -58,6 +60,7 @@ const CASES: Record<string, string> = {
   "code in list": "- 項目\n\n  ```\n  中 &gt; 身\n  ```\n",
   "mermaid": "```mermaid\ngraph TD\n  A --> B\n```\n\n後の段落\n",
   "html block": "<div>\n生 HTML &gt; ブロック\n</div>\n\n後の段落\n",
+  "soft line break": "依頼しています。\n来週中に連絡します。\n以上です。\n\n- 項目の一行目\n  項目の二行目\n",
   "frontmatter and hint": `${HINT}---\ntitle: x\nkind: y\n---\n\n# 見出し &gt; 1\n\n本文\n`,
 };
 
