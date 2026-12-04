@@ -161,7 +161,7 @@ func renderDoc(content string) renderedDoc {
 		return sort.Search(len(lineStarts), func(i int) bool { return lineStarts[i] > offset }) - 1
 	}
 
-	r := &lineRenderer{lineOf: lineOf, parts: map[int]*strings.Builder{}, source: source}
+	r := &lineRenderer{lineOf: lineOf, parts: map[int]*strings.Builder{}, hardBreakAfter: map[int]bool{}, source: source}
 	root := mdParser.Parse(text.NewReader(source))
 
 	type heading struct {
@@ -184,7 +184,17 @@ func renderDoc(content string) renderedDoc {
 			return ast.WalkSkipChildren, nil
 		case *ast.Paragraph, *ast.TextBlock:
 			if first, last, _ := r.renderBlock(n); first >= 0 && last > first {
-				doc.paras = append(doc.paras, [2]int{first, last})
+				// A hard line break is not a space in the editor, so the
+				// paragraph is joinable only within runs of soft breaks.
+				start := first
+				for line := first; line <= last; line++ {
+					if line == last || r.hardBreakAfter[line] {
+						if line > start {
+							doc.paras = append(doc.paras, [2]int{start, line})
+						}
+						start = line + 1
+					}
+				}
 			}
 			return ast.WalkSkipChildren, nil
 		case *east.TableCell:
@@ -238,7 +248,9 @@ const tableCellSep = "\n"
 type lineRenderer struct {
 	lineOf func(offset int) int
 	parts  map[int]*strings.Builder
-	source []byte
+	// hardBreakAfter[i] is true when line i ends with a hard line break.
+	hardBreakAfter map[int]bool
+	source         []byte
 }
 
 func (r *lineRenderer) emit(line int, s string, cellStart bool) {
@@ -298,6 +310,9 @@ func (r *lineRenderer) inline(n ast.Node, write func(offset int, s string)) {
 			// A soft line break separates two source lines. Each line is
 			// matched on its own; a snippet running across the break is
 			// matched against doc.paras instead (#436).
+			if c.HardLineBreak() {
+				r.hardBreakAfter[r.lineOf(c.Segment.Start)] = true
+			}
 		case *ast.String:
 			off := r.offsetNear(c, nil)
 			if c.IsCode() || c.IsRaw() {

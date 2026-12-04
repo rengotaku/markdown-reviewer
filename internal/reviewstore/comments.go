@@ -406,6 +406,9 @@ func resolveInDoc(doc renderedDoc, a Anchor) (lineRange [2]int, ok bool) {
 // matched, every match is necessarily one of these multi-line paragraphs.
 // The returned range covers only the lines the snippet actually touches.
 func resolveAcrossSoftBreaks(doc renderedDoc, a Anchor, under func(int) bool) (lineRange [2]int, ok bool) {
+	if a.Occurrence < 0 {
+		return [2]int{}, false
+	}
 	seen := 0
 	for _, p := range doc.paras {
 		if !under(p[0]) {

@@ -660,3 +660,40 @@ func TestResolveAnchor_AcrossSoftLineBreak(t *testing.T) {
 		})
 	}
 }
+
+// #436: a hard line break is not a space in the editor, so lines it separates
+// are never joined; an occurrence below zero never resolves.
+func TestResolveAnchor_AcrossSoftLineBreak_Limits(t *testing.T) {
+	content := "前半  \n後半\n\n前半\n後半\n\nA。\nB。\n"
+	if lr, ok := ResolveAnchor(content, Anchor{Snippet: "前半 後半"}); !ok || lr != [2]int{4, 5} {
+		t.Errorf("hard break joined: got %v, %v; want [4 5], true", lr, ok)
+	}
+	if _, ok := ResolveAnchor(content, Anchor{Snippet: "A。 B", Occurrence: -1}); ok {
+		t.Error("negative occurrence resolved")
+	}
+}
+
+// #436: saving an edit outside a multi-line selection (or a heading rename)
+// must keep the selection's snippet instead of shrinking it to its first line.
+func TestReanchorReview_KeepsSnippetAcrossSoftLineBreak(t *testing.T) {
+	oldBody := "# 報告\n\n補足。対象A\n対象B\n"
+	cases := []struct{ name, newBody string }{
+		{"edit outside the selection", "# 報告\n\n追記。対象A\n対象B\n"},
+		{"heading renamed", "# 週報\n\n補足。対象A\n対象B\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := Anchor{Snippet: "対象A 対象B", HeadingPath: []string{"# 報告"}}
+			StampFingerprint(oldBody, &a)
+			review := Review{Comments: []Comment{{ID: "c-001", Anchor: &a}}}
+			out, _ := ReanchorReview(review, oldBody, c.newBody)
+			got := out.Comments[0].Anchor
+			if got.Snippet != "対象A 対象B" || got.Orphan {
+				t.Fatalf("anchor = %+v; want snippet kept and not orphan", *got)
+			}
+			if lr, ok := ResolveAnchor(c.newBody, *got); !ok || lr != [2]int{3, 4} {
+				t.Errorf("resolves to %v, %v; want [3 4], true", lr, ok)
+			}
+		})
+	}
+}
