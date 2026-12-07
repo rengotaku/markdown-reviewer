@@ -67,7 +67,10 @@ export function ThreadComposer({
     });
 
   const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
-    const el = e.target as HTMLTextAreaElement;
+    // #440: the button row (resolve) sits in the same box; only the field's
+    // own paste is a reply.
+    const el = textareaRef.current;
+    if (disabled || !el || e.target !== el) return;
     const text = e.clipboardData.getData("text/plain");
     const result = insertAsLog(value, el.selectionStart, el.selectionEnd, text);
     if (!result) return;
@@ -96,6 +99,8 @@ export function ThreadComposer({
     }
     if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing)
       return;
+    // #440: ⌘Enter on a focused button (resolve) is that button's, not a send.
+    if (e.target !== textareaRef.current) return;
     e.preventDefault();
     if (!disabled && !submitDisabled && value.trim()) {
       setPasted(null);

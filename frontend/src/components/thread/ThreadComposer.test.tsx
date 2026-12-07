@@ -4,7 +4,13 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThreadComposer } from "./ThreadComposer";
 
-function Harness({ onSubmit = vi.fn(), onHeight = vi.fn(), initial = "" }) {
+function Harness({
+  onSubmit = vi.fn(),
+  onHeight = vi.fn(),
+  initial = "",
+  disabled = false,
+  onLeading = vi.fn(),
+}) {
   const [value, setValue] = useState(initial);
   const paneRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -21,6 +27,12 @@ function Harness({ onSubmit = vi.fn(), onHeight = vi.fn(), initial = "" }) {
         onHeightChange={onHeight}
         paneRef={paneRef}
         textareaRef={textareaRef}
+        disabled={disabled}
+        leadingAction={
+          <button type="button" data-testid="leading" onClick={onLeading}>
+            解決
+          </button>
+        }
       />
     </div>
   );
@@ -72,6 +84,26 @@ describe("ThreadComposer (#424)", () => {
     render(<Harness />);
     const notPrevented = paste("plain text");
     expect(notPrevented).toBe(true);
+    expect(screen.queryByTestId("paste-log-notice")).toBeNull();
+  });
+
+  // #440: the resolve button shares the field's box.
+  it("Ctrl+Enter on the leading button does not send the reply", async () => {
+    const onSubmit = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness onSubmit={onSubmit} initial="書きかけ" />);
+    screen.getByTestId("leading").focus();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("書きかけ");
+  });
+
+  it("a log pasted on the leading button leaves the reply alone", () => {
+    render(<Harness initial="書きかけ" disabled />);
+    fireEvent.paste(screen.getByTestId("leading"), {
+      clipboardData: { getData: () => "$ make test\nok\n" },
+    });
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("書きかけ");
     expect(screen.queryByTestId("paste-log-notice")).toBeNull();
   });
 
