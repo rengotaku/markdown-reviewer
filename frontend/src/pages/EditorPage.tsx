@@ -224,6 +224,10 @@ export function EditorPage() {
   useEffect(() => {
     newDraftRef.current = newDraft;
   }, [newDraft]);
+  // #438: `handleDraftCancel` as the latest render defined it. Selecting a
+  // thread leaves the draft through it: the highlight click handler is
+  // registered once per editor, and the select handlers sit above it.
+  const leaveDraftRef = useRef<() => Promise<boolean>>(async () => true);
   // Set synchronously on submit so a double ⌘Enter / click saves once.
   const draftSavingRef = useRef<number | null>(null);
   const [draftSavingId, setDraftSavingId] = useState<number | null>(null);
@@ -1851,11 +1855,19 @@ export function EditorPage() {
         undefined;
       if (!commentId) return;
       clearTimers();
-      // #389: the pane may be closed; open it so the card exists to select.
-      setCommentPaneOpen(true);
-      setRailSelectedId(commentId);
-      enterFocus();
-      requestReveal(commentId);
+      const select = () => {
+        // #389: the pane may be closed; open it so the card exists to select.
+        setCommentPaneOpen(true);
+        setRailSelectedId(commentId);
+        enterFocus();
+        requestReveal(commentId);
+      };
+      // #438: a new-comment draft covers the reader; leave it first.
+      if (newDraftRef.current) {
+        void leaveDraftRef.current().then((left) => left && select());
+        return;
+      }
+      select();
     };
 
     const onClick = (e: Event) => {
@@ -2277,7 +2289,9 @@ export function EditorPage() {
    * resolve (global, orphan) never reach here; the pane keeps those operable
    * in its own section.
    */
-  const handleSelectComment = (id: string) => {
+  const handleSelectComment = async (id: string) => {
+    // #438: the reader is hidden behind a new-comment draft; leave it first.
+    if (newDraftRef.current && !(await leaveDraftRef.current())) return;
     // #389: a shared link, the summary or the new-reply jump must show the
     // card even when the pane was closed.
     setCommentPaneOpen(true);
@@ -2290,7 +2304,9 @@ export function EditorPage() {
   };
   // A row in the pane's list only selects: the reader shows the comment and the
   // document stays where it is (#409). The jump is the reader's own button.
-  const handleSelectCommentCard = (id: string) => {
+  const handleSelectCommentCard = async (id: string) => {
+    // #438: the reader is hidden behind a new-comment draft; leave it first.
+    if (newDraftRef.current && !(await leaveDraftRef.current())) return;
     setRailSelectedId(id);
     enterFocus();
     setRevealRequest(null);
@@ -2319,7 +2335,7 @@ export function EditorPage() {
     initialCommentIdRef.current = null;
     // A shared link exists to show one comment, so open it rather than making
     // the reader hunt for the highlight that just flashed (#253).
-    handleSelectComment(commentId);
+    void handleSelectComment(commentId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePath, reviewState, commentsLoadedForPath, editor, comments]);
 
@@ -2784,7 +2800,9 @@ export function EditorPage() {
 
   // Cancel (button / Esc in the field) drops the draft and returns to the
   // thread that was selected before. Asks only when there is text to lose.
-  const handleDraftCancel = async () => {
+  // #438: selecting another thread goes through here too. Resolves to whether
+  // the draft is gone, so a kept draft also keeps the selection.
+  const handleDraftCancel = async (): Promise<boolean> => {
     if (newDraftBodyRef.current.trim()) {
       const ok = await confirm({
         title: "コメントを破棄しますか？",
@@ -2792,11 +2810,15 @@ export function EditorPage() {
         confirmLabel: "破棄する",
         cancelLabel: "編集を続ける",
       });
-      if (!ok) return;
+      if (!ok) return false;
     }
     setNewDraft(null);
     newDraftBodyRef.current = "";
+    return true;
   };
+  useEffect(() => {
+    leaveDraftRef.current = handleDraftCancel;
+  });
 
   const handleDeleteComment = async (id: string) => {
     if (!activeFile) return;
@@ -3362,7 +3384,7 @@ export function EditorPage() {
               const first = comments.find((c) => agentActivity.newReplies.has(c.id));
               agentActivity.acknowledge();
               if (!first) return;
-              handleSelectComment(first.id);
+              void handleSelectComment(first.id);
               // The badge disappears once acknowledged, so hand keyboard
               // focus to the card. It may only mount after the rail lays
               // out the selection; give it a few frames, then give up.

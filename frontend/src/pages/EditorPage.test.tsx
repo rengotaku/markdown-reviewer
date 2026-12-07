@@ -2319,6 +2319,79 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
       expect(screen.getByTestId("comment-item")).toHaveAttribute("data-selected", "true");
     });
   });
+
+  // #438: a new-comment draft covers the reader, so picking another thread
+  // has to leave the draft — the same way its cancel button does.
+  async function openWithDraft() {
+    const opened = await openWithComment(openComment);
+    await act(async () => {
+      opened.ed.commands.setTextSelection({ from: 5, to: 8 });
+    });
+    await opened.user.click(screen.getByTestId("editor-add-comment"));
+    await screen.findByTestId("new-comment-draft");
+    return opened;
+  }
+
+  const expectReaderOn = (id: string) =>
+    waitFor(() =>
+      expect(screen.getByTestId("comment-reader")).toHaveAttribute("data-comment-id", id)
+    );
+
+  it("#438: 空の下書きを開いたまま一覧の行を選ぶと、確認なしに下書きを閉じてそのコメントを表示する", async () => {
+    const { user } = await openWithDraft();
+
+    await user.click(screen.getByTestId("comment-item"));
+
+    await expectReaderOn("c-300");
+    expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument();
+    expect(useConfirm.getState().pending).toBeNull();
+  });
+
+  it("#438: 空の下書きを開いたまま本文のハイライトを押しても、そのコメントを表示する", async () => {
+    const { ed } = await openWithDraft();
+
+    const el = ed.view.dom.querySelector(".comment-mark") as HTMLElement;
+    fireEvent.click(el, { clientX: 10, clientY: 10 });
+
+    await expectReaderOn("c-300");
+    expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument();
+  });
+
+  it("#438: 入力のある下書きは破棄の確認を出し、続けるなら下書きも選択も残す", async () => {
+    const { user } = await openWithDraft();
+    await user.type(screen.getByTestId("comment-reply-input"), "書きかけ");
+
+    await user.click(screen.getByTestId("comment-item"));
+
+    const pending = await waitFor(() => {
+      const p = useConfirm.getState().pending;
+      expect(p).not.toBeNull();
+      return p!;
+    });
+    await act(async () => {
+      pending.resolve(false);
+    });
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("書きかけ");
+    expect(screen.getByTestId("comment-item")).toHaveAttribute("data-selected", "false");
+  });
+
+  it("#438: 入力のある下書きは破棄を選ぶと、選んだコメントを表示する", async () => {
+    const { user } = await openWithDraft();
+    await user.type(screen.getByTestId("comment-reply-input"), "書きかけ");
+
+    await user.click(screen.getByTestId("comment-item"));
+
+    const pending = await waitFor(() => {
+      const p = useConfirm.getState().pending;
+      expect(p).not.toBeNull();
+      return p!;
+    });
+    await act(async () => {
+      pending.resolve(true);
+    });
+    await expectReaderOn("c-300");
+    expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument();
+  });
 });
 
 /** The element the editor body was scrolled to. Selecting a comment also
