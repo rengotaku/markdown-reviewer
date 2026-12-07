@@ -1018,17 +1018,16 @@ interface ReaderCardProps {
   onDeleteReply: (id: string, index: number) => void;
 }
 
-/** The selected comment in full: body, every reply, and the actions (reply,
- *  resolve / reopen, edit, delete, copy link). It lives in the reader below
- *  the list (#411), so nothing here is clamped or folded away. */
+/** The selected comment in full: body, every reply, and each turn's own
+ *  actions (edit, delete). It lives in the reader below the list (#411), so
+ *  nothing here is clamped or folded away. #440: actions on the whole thread
+ *  sit elsewhere — copy link / jump in the reader's header, resolve beside
+ *  the reply button. */
 function ReaderCard({
   comment: c,
   root,
   filePath,
-  onCopyLink,
-  canCopyLink = true,
   onDelete,
-  onResolveToggle,
   onEdit,
   onEditReply,
   onDeleteReply,
@@ -1077,53 +1076,6 @@ function ReaderCard({
 
   return (
     <Box data-testid="comment-reader-card" data-comment-id={c.id}>
-      <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 0.5 }}>
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            flexShrink: 0,
-            ...ACTION_HOVER_SX,
-          }}
-        >
-          <Tooltip title={resolved ? "未解決に戻す" : "解決済みにする"}>
-            <IconButton
-              size="small"
-              onClick={() => onResolveToggle(c.id, resolved ? "open" : "resolved")}
-              aria-label={resolved ? "reopen comment" : "resolve comment"}
-              data-testid="comment-resolve-toggle"
-              sx={{ p: 0.25 }}
-            >
-              {resolved ? (
-                <ReplayIcon sx={{ fontSize: CARD_ICON_SIZE }} />
-              ) : (
-                <CheckCircleOutlineIcon sx={{ fontSize: CARD_ICON_SIZE }} />
-              )}
-            </IconButton>
-          </Tooltip>
-          <Tooltip
-            title={
-              canCopyLink
-                ? "リンクをコピー"
-                : "ファイルが開かれていないためコピーできません"
-            }
-          >
-            <span>
-              <IconButton
-                size="small"
-                disabled={!canCopyLink}
-                onClick={() => onCopyLink(c.id)}
-                aria-label="copy comment link"
-                data-testid="comment-copy-link"
-                sx={{ p: 0.25 }}
-              >
-                <LinkIcon sx={{ fontSize: CARD_ICON_SIZE }} />
-              </IconButton>
-            </span>
-          </Tooltip>
-        </Box>
-      </Box>
-
       {foldActive && (
         <CollapsedTurnsRow count={collapsed} onExpand={() => setExpandedOlder(true)} />
       )}
@@ -1350,6 +1302,26 @@ function CommentReader({
           />
         )}
         <Box sx={{ flexGrow: 1 }} />
+        <Tooltip
+          title={
+            cardProps.canCopyLink === false
+              ? "ファイルが開かれていないためコピーできません"
+              : "リンクをコピー"
+          }
+        >
+          <span>
+            <IconButton
+              size="small"
+              disabled={cardProps.canCopyLink === false}
+              onClick={() => cardProps.onCopyLink(c.id)}
+              aria-label="copy comment link"
+              data-testid="comment-copy-link"
+              sx={{ p: 0.25, ...ACTION_HOVER_SX }}
+            >
+              <LinkIcon sx={{ fontSize: CARD_ICON_SIZE }} />
+            </IconButton>
+          </span>
+        </Tooltip>
         <Button
           size="small"
           disabled={jumpDisabled}
@@ -1381,6 +1353,7 @@ function CommentReader({
         key={c.id}
         comment={c}
         onReply={cardProps.onReply}
+        onResolveToggle={cardProps.onResolveToggle}
         scrollRef={scrollRef}
         paneRef={readerRef}
       />
@@ -1394,11 +1367,13 @@ function CommentReader({
 function ReaderComposer({
   comment: c,
   onReply,
+  onResolveToggle,
   scrollRef,
   paneRef,
 }: {
   comment: CommentJSON;
   onReply: (id: string, body: string) => void;
+  onResolveToggle: (id: string, next: "open" | "resolved") => void;
   scrollRef: RefObject<HTMLElement | null>;
   paneRef: RefObject<HTMLElement | null>;
 }) {
@@ -1434,8 +1409,38 @@ function ReaderComposer({
         onHeightChange={setHeight}
         paneRef={paneRef}
         textareaRef={textareaRef}
+        leadingAction={
+          <ResolveToggleButton
+            resolved={c.status === "resolved"}
+            onToggle={(next) => onResolveToggle(c.id, next)}
+          />
+        }
       />
     </>
+  );
+}
+
+/** #440: resolve / reopen as a labelled button at the foot of a thread, the
+ *  same place in the reader and the global / orphan dialog. */
+function ResolveToggleButton({
+  resolved,
+  onToggle,
+}: {
+  resolved: boolean;
+  onToggle: (next: "open" | "resolved") => void;
+}) {
+  return (
+    <Button
+      size="small"
+      variant="outlined"
+      color={resolved ? "inherit" : "success"}
+      startIcon={resolved ? <ReplayIcon /> : <CheckCircleOutlineIcon />}
+      onClick={() => onToggle(resolved ? "open" : "resolved")}
+      data-testid="comment-resolve-toggle"
+      sx={{ flexShrink: 0 }}
+    >
+      {resolved ? "未解決に戻す" : "解決"}
+    </Button>
   );
 }
 
@@ -1937,7 +1942,11 @@ export function CommentRow({
       )}
 
       <Divider sx={{ my: 1 }} />
-      <Box sx={{ display: "flex", gap: 0.5 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+        <ResolveToggleButton
+          resolved={resolved}
+          onToggle={(next) => onResolveToggle(c.id, next)}
+        />
         <Tooltip title={resolved ? "解決済みのため返信できません" : "返信を追加"}>
           <span>
             <IconButton
@@ -1950,20 +1959,6 @@ export function CommentRow({
               <ReplyIcon sx={{ fontSize: CARD_ICON_SIZE }} />
             </IconButton>
           </span>
-        </Tooltip>
-        <Tooltip title={resolved ? "未解決に戻す" : "解決済みにする"}>
-          <IconButton
-            size="small"
-            onClick={() => onResolveToggle(c.id, resolved ? "open" : "resolved")}
-            aria-label={resolved ? "reopen comment" : "resolve comment"}
-            data-testid="comment-resolve-toggle"
-          >
-            {resolved ? (
-              <ReplayIcon sx={{ fontSize: CARD_ICON_SIZE }} />
-            ) : (
-              <CheckCircleOutlineIcon sx={{ fontSize: CARD_ICON_SIZE }} />
-            )}
-          </IconButton>
         </Tooltip>
         {showDetail && (
           <Tooltip title="詳細を中央に開く">
