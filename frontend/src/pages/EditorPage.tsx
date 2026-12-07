@@ -2289,9 +2289,10 @@ export function EditorPage() {
    * resolve (global, orphan) never reach here; the pane keeps those operable
    * in its own section.
    */
-  const handleSelectComment = async (id: string) => {
+  /** Resolves to false when the reader kept a new-comment draft instead. */
+  const handleSelectComment = async (id: string): Promise<boolean> => {
     // #438: the reader is hidden behind a new-comment draft; leave it first.
-    if (newDraftRef.current && !(await leaveDraftRef.current())) return;
+    if (newDraftRef.current && !(await leaveDraftRef.current())) return false;
     // #389: a shared link, the summary or the new-reply jump must show the
     // card even when the pane was closed.
     setCommentPaneOpen(true);
@@ -2301,6 +2302,7 @@ export function EditorPage() {
     // The jump runs after the commit that opens the pane: opening it changes
     // the body's width, and the scroll position is computed against that.
     setPendingJump({ id, path: activePath });
+    return true;
   };
   // A row in the pane's list only selects: the reader shows the comment and the
   // document stays where it is (#409). The jump is the reader's own button.
@@ -3380,11 +3382,16 @@ export function EditorPage() {
             unsentCount={unsentToAi}
             newReplyCount={activeFile ? newAgentReplyCount : 0}
             onSend={handleCopyReviewCommand}
-            onShowReplies={() => {
+            onShowReplies={async () => {
               const first = comments.find((c) => agentActivity.newReplies.has(c.id));
+              if (!first) {
+                agentActivity.acknowledge();
+                return;
+              }
+              // #438: kept a new-comment draft — the reply was not shown, so
+              // the badge stays to try again.
+              if (!(await handleSelectComment(first.id))) return;
               agentActivity.acknowledge();
-              if (!first) return;
-              void handleSelectComment(first.id);
               // The badge disappears once acknowledged, so hand keyboard
               // focus to the card. It may only mount after the rail lays
               // out the selection; give it a few frames, then give up.

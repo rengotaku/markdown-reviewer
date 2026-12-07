@@ -17,10 +17,27 @@ import { CommentHighlight } from "@/components/tiptap/extensions/CommentHighligh
 import { DiffGutter } from "@/components/tiptap/extensions/DiffGutter";
 import { LineNumberGutter } from "@/components/tiptap/extensions/LineNumberGutter";
 import type { CommentJSON } from "@/api";
+import type { AgentActivity } from "@/hooks/useAgentStatus";
 
 vi.mock("@/components/tiptap/TiptapEditor", () => ({
   TiptapEditor: () => <div data-testid="tiptap-editor" />,
 }));
+
+// #438: a test may rewrite what the agent poll reports; by default it passes
+// the real hook's value through.
+const agentOverride = vi.hoisted(() => ({
+  current: null as null | ((a: AgentActivity) => AgentActivity),
+}));
+vi.mock("@/hooks/useAgentStatus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useAgentStatus")>();
+  return {
+    ...actual,
+    useAgentStatus: (...args: Parameters<typeof actual.useAgentStatus>) => {
+      const real = actual.useAgentStatus(...args);
+      return agentOverride.current ? agentOverride.current(real) : real;
+    },
+  };
+});
 
 // Matches the /api/config mock handler's review_roots[0].name.
 const DEFAULT_ROOT = "mock-root";
@@ -2373,6 +2390,38 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
     });
     expect(screen.getByTestId("comment-reply-input")).toHaveValue("書きかけ");
     expect(screen.getByTestId("comment-item")).toHaveAttribute("data-selected", "false");
+  });
+
+  it("#438: 入力のある下書きで新着返信バッジを押し、編集を続けるなら新着は確認済みにしない", async () => {
+    const acknowledge = vi.fn();
+    agentOverride.current = (a) => ({
+      ...a,
+      status: { state: "idle" },
+      newReplies: new Map([["c-300", 1]]),
+      acknowledge,
+    });
+    try {
+      const { user } = await openWithDraft();
+      await user.type(screen.getByTestId("comment-reply-input"), "書きかけ");
+
+      await user.click(screen.getByTestId("editor-agent-new-replies"));
+      await waitFor(() => expect(useConfirm.getState().pending).not.toBeNull());
+      await act(async () => {
+        useConfirm.getState().resolve(false);
+      });
+      expect(acknowledge).not.toHaveBeenCalled();
+      expect(screen.getByTestId("comment-reply-input")).toHaveValue("書きかけ");
+
+      await user.click(screen.getByTestId("editor-agent-new-replies"));
+      await waitFor(() => expect(useConfirm.getState().pending).not.toBeNull());
+      await act(async () => {
+        useConfirm.getState().resolve(true);
+      });
+      await expectReaderOn("c-300");
+      expect(acknowledge).toHaveBeenCalledTimes(1);
+    } finally {
+      agentOverride.current = null;
+    }
   });
 
   it("#438: 入力のある下書きは破棄を選ぶと、選んだコメントを表示する", async () => {
