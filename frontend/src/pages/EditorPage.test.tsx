@@ -17,10 +17,27 @@ import { CommentHighlight } from "@/components/tiptap/extensions/CommentHighligh
 import { DiffGutter } from "@/components/tiptap/extensions/DiffGutter";
 import { LineNumberGutter } from "@/components/tiptap/extensions/LineNumberGutter";
 import type { CommentJSON } from "@/api";
+import type { AgentActivity } from "@/hooks/useAgentStatus";
 
 vi.mock("@/components/tiptap/TiptapEditor", () => ({
   TiptapEditor: () => <div data-testid="tiptap-editor" />,
 }));
+
+// #438: a test may rewrite what the agent poll reports; by default it passes
+// the real hook's value through.
+const agentOverride = vi.hoisted(() => ({
+  current: null as null | ((a: AgentActivity) => AgentActivity),
+}));
+vi.mock("@/hooks/useAgentStatus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useAgentStatus")>();
+  return {
+    ...actual,
+    useAgentStatus: (...args: Parameters<typeof actual.useAgentStatus>) => {
+      const real = actual.useAgentStatus(...args);
+      return agentOverride.current ? agentOverride.current(real) : real;
+    },
+  };
+});
 
 // Matches the /api/config mock handler's review_roots[0].name.
 const DEFAULT_ROOT = "mock-root";
@@ -2318,6 +2335,111 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
       fireEvent.keyDown(el, { key: "Enter" });
       expect(screen.getByTestId("comment-item")).toHaveAttribute("data-selected", "true");
     });
+  });
+
+  // #438: a new-comment draft covers the reader, so picking another thread
+  // has to leave the draft — the same way its cancel button does.
+  async function openWithDraft() {
+    const opened = await openWithComment(openComment);
+    await act(async () => {
+      opened.ed.commands.setTextSelection({ from: 5, to: 8 });
+    });
+    await opened.user.click(screen.getByTestId("editor-add-comment"));
+    await screen.findByTestId("new-comment-draft");
+    return opened;
+  }
+
+  const expectReaderOn = (id: string) =>
+    waitFor(() =>
+      expect(screen.getByTestId("comment-reader")).toHaveAttribute("data-comment-id", id)
+    );
+
+  it("#438: 空の下書きを開いたまま一覧の行を選ぶと、確認なしに下書きを閉じてそのコメントを表示する", async () => {
+    const { user } = await openWithDraft();
+
+    await user.click(screen.getByTestId("comment-item"));
+
+    await expectReaderOn("c-300");
+    expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument();
+    expect(useConfirm.getState().pending).toBeNull();
+  });
+
+  it("#438: 空の下書きを開いたまま本文のハイライトを押しても、そのコメントを表示する", async () => {
+    const { ed } = await openWithDraft();
+
+    const el = ed.view.dom.querySelector(".comment-mark") as HTMLElement;
+    fireEvent.click(el, { clientX: 10, clientY: 10 });
+
+    await expectReaderOn("c-300");
+    expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument();
+  });
+
+  it("#438: 入力のある下書きは破棄の確認を出し、続けるなら下書きも選択も残す", async () => {
+    const { user } = await openWithDraft();
+    await user.type(screen.getByTestId("comment-reply-input"), "書きかけ");
+
+    await user.click(screen.getByTestId("comment-item"));
+
+    const pending = await waitFor(() => {
+      const p = useConfirm.getState().pending;
+      expect(p).not.toBeNull();
+      return p!;
+    });
+    await act(async () => {
+      pending.resolve(false);
+    });
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("書きかけ");
+    expect(screen.getByTestId("comment-item")).toHaveAttribute("data-selected", "false");
+  });
+
+  it("#438: 入力のある下書きで新着返信バッジを押し、編集を続けるなら新着は確認済みにしない", async () => {
+    const acknowledge = vi.fn();
+    agentOverride.current = (a) => ({
+      ...a,
+      status: { state: "idle" },
+      newReplies: new Map([["c-300", 1]]),
+      acknowledge,
+    });
+    try {
+      const { user } = await openWithDraft();
+      await user.type(screen.getByTestId("comment-reply-input"), "書きかけ");
+
+      await user.click(screen.getByTestId("editor-agent-new-replies"));
+      await waitFor(() => expect(useConfirm.getState().pending).not.toBeNull());
+      await act(async () => {
+        useConfirm.getState().resolve(false);
+      });
+      expect(acknowledge).not.toHaveBeenCalled();
+      expect(screen.getByTestId("comment-reply-input")).toHaveValue("書きかけ");
+
+      await user.click(screen.getByTestId("editor-agent-new-replies"));
+      await waitFor(() => expect(useConfirm.getState().pending).not.toBeNull());
+      await act(async () => {
+        useConfirm.getState().resolve(true);
+      });
+      await expectReaderOn("c-300");
+      expect(acknowledge).toHaveBeenCalledTimes(1);
+    } finally {
+      agentOverride.current = null;
+    }
+  });
+
+  it("#438: 入力のある下書きは破棄を選ぶと、選んだコメントを表示する", async () => {
+    const { user } = await openWithDraft();
+    await user.type(screen.getByTestId("comment-reply-input"), "書きかけ");
+
+    await user.click(screen.getByTestId("comment-item"));
+
+    const pending = await waitFor(() => {
+      const p = useConfirm.getState().pending;
+      expect(p).not.toBeNull();
+      return p!;
+    });
+    await act(async () => {
+      pending.resolve(true);
+    });
+    await expectReaderOn("c-300");
+    expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument();
   });
 });
 
