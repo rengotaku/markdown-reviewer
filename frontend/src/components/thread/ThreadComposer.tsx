@@ -3,6 +3,7 @@ import {
   useState,
   type ClipboardEvent,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import Box from "@mui/material/Box";
@@ -32,6 +33,9 @@ interface Props {
   /** A save is in flight: ⌘Enter and the button do nothing, the field stays
    *  editable. */
   submitDisabled?: boolean;
+  /** #440: an action on the whole thread (resolve) at the left of the button
+   *  row. Stays usable while `disabled`. */
+  leadingAction?: ReactNode;
 }
 
 /** #424: the reply field docked under the thread. Always shown (no ↩ to
@@ -50,6 +54,7 @@ export function ThreadComposer({
   submitLabel = "返信",
   onCancel,
   submitDisabled = false,
+  leadingAction,
 }: Props) {
   const drag = useRef<{ startY: number; startHeight: number } | null>(null);
   const [pasted, setPasted] = useState<LogInsertion | null>(null);
@@ -177,6 +182,7 @@ export function ThreadComposer({
         <Box
           sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.5, minHeight: 28 }}
         >
+          {leadingAction}
           {pasted && <PasteLogNotice onUndo={undoPaste} />}
           <Box sx={{ flexGrow: 1 }} />
           {onCancel && (

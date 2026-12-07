@@ -827,6 +827,56 @@ describe("CommentSidePane reader (#411)", () => {
     expect(h.onResolveToggle).toHaveBeenCalledWith("c1", "resolved", null);
   });
 
+  describe("thread actions sit at the foot (#440)", () => {
+    // The row holding the reply button: resolve shares it, left of the button.
+    const footerOf = (reader: HTMLElement) =>
+      within(reader).getByTestId("comment-reply-submit").parentElement as HTMLElement;
+
+    it("resolve is a labelled button in the reply button's row, not on the card", () => {
+      renderPane({ comments: [comment("c1")], selectedId: "c1" });
+      const reader = screen.getByTestId("comment-reader");
+      const footer = footerOf(reader);
+      const resolve = within(footer).getByTestId("comment-resolve-toggle");
+      expect(resolve).toHaveTextContent("解決");
+      expect(
+        resolve.compareDocumentPosition(within(footer).getByTestId("comment-reply-submit")) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        within(within(reader).getByTestId("comment-reader-card")).queryByTestId(
+          "comment-resolve-toggle"
+        )
+      ).toBeNull();
+    });
+
+    it("copy link moves to the reader's header beside the jump", () => {
+      renderPane({ comments: [comment("c1")], selectedId: "c1" });
+      const reader = screen.getByTestId("comment-reader");
+      const header = within(reader).getByTestId("comment-reader-jump")
+        .parentElement as HTMLElement;
+      expect(within(header).getByTestId("comment-copy-link")).toBeInTheDocument();
+      expect(
+        within(within(reader).getByTestId("comment-reader-card")).queryByTestId(
+          "comment-copy-link"
+        )
+      ).toBeNull();
+    });
+
+    it("a resolved thread takes no reply, but its reopen button still works", async () => {
+      const user = userEvent.setup();
+      const h = renderPane({
+        comments: [comment("c1", { status: "resolved" })],
+        selectedId: "c1",
+      });
+      const reader = screen.getByTestId("comment-reader");
+      expect(within(reader).getByTestId("comment-reply-input")).toBeDisabled();
+      const reopen = within(footerOf(reader)).getByTestId("comment-resolve-toggle");
+      expect(reopen).toHaveTextContent("未解決に戻す");
+      await user.click(reopen);
+      expect(h.onResolveToggle).toHaveBeenCalledWith("c1", "open");
+    });
+  });
+
   describe("resolve moves on (#432)", () => {
     const listed = () => [
       comment("c1", { context: { heading_path: ["## Sec"], line_range: [1, 1] } }),
