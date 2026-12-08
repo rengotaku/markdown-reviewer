@@ -2593,18 +2593,22 @@ export function EditorPage() {
     setComposer(next);
   };
 
-  const openAnchoredComposer = () => {
+  const openAnchoredComposer = async () => {
     if (!editor) return;
     const { from, to, empty } = editor.state.selection;
     if (empty || from === to) {
       showToast("コメントを付ける範囲をエディタで選択してください", "info");
       return;
     }
+    // Read the range before asking: the dialog may move the selection.
     const selectedText = editor.state.doc.textBetween(from, to, " ");
-    hoverKey.current = null;
-    setHoverTarget(null);
     const headingPath = computeAnchorsFromSelection(editor.state.doc, from, to)[0]
       ?.heading_path;
+    // #444: a new range replaces the open draft; leave it the way cancel does,
+    // so a draft with text asks first and a kept draft keeps its range.
+    if (newDraftRef.current && !(await leaveDraftRef.current())) return;
+    hoverKey.current = null;
+    setHoverTarget(null);
     newDraftBodyRef.current = "";
     setNewDraft({
       id: ++newDraftSeqRef.current,
@@ -2649,10 +2653,10 @@ export function EditorPage() {
   const handleAddCommentClick = () => {
     if (!editor) return;
     if (!reviewActive) {
-      void ingestThenOpen(openAnchoredComposer);
+      void ingestThenOpen(() => void openAnchoredComposer());
       return;
     }
-    openAnchoredComposer();
+    void openAnchoredComposer();
   };
 
   const handleAddGlobalClick = (rect: DOMRect) => {
