@@ -3785,6 +3785,7 @@ export function EditorPage() {
           newComment={
             newDraft
               ? {
+                  id: newDraft.id,
                   snippet: newDraft.snippet,
                   heading: newDraft.heading,
                   onDraftChange: (v) => {
