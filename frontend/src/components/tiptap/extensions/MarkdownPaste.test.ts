@@ -131,4 +131,21 @@ describe("MarkdownPaste", () => {
     expect(html).toContain("# comment");
     expect(html).toContain("x = a * b * c");
   });
+
+  it("pastes VS Code code of another language holding a fence line as one code block", () => {
+    const ed = createEditor();
+    const code = ['doc = """', "```", "x", "```", '"""'].join("\n");
+    const extra = {
+      "vscode-editor-data": JSON.stringify({ version: 1, mode: "python" }),
+    };
+    expect(paste(ed, vscodeHtml(code), code, extra)).toBe(true);
+    const blocks = (ed.getJSON().content ?? []).filter((b) => b.type === "codeBlock");
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].attrs?.language).toBe("python");
+    expect(
+      ed.state.doc.firstChild?.type.name === "codeBlock"
+        ? ed.state.doc.firstChild.textContent
+        : null
+    ).toBe(code);
+  });
 });

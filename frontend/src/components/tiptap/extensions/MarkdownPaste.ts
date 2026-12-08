@@ -71,12 +71,14 @@ export const MarkdownPaste = Extension.create({
             // Inside a code block ProseMirror already inserts the plain text
             // as is; re-parsing it as Markdown would drop `**`, `#` and the like.
             if (view.state.selection.$from.parent.type.spec.code) return false;
-            const fromCodeEditor =
-              isCodeEditorHtml(html) &&
-              !isNonMarkdownVscodeCopy(
-                event.clipboardData?.getData("vscode-editor-data")
-              );
-            if (!CODE_FENCE_RE.test(text) && !fromCodeEditor) {
+            // VS Code said the copy is code in another language: tiptap's
+            // CodeBlock paste handler turns it into a code block of that language.
+            if (
+              isNonMarkdownVscodeCopy(event.clipboardData?.getData("vscode-editor-data"))
+            ) {
+              return false;
+            }
+            if (!CODE_FENCE_RE.test(text) && !isCodeEditorHtml(html)) {
               return false;
             }
 
