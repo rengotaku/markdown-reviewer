@@ -32,13 +32,16 @@ func TestUnansweredComments(t *testing.T) {
 		{ID: "c-002", Replies: []reviewstore.Reply{{Author: "ai"}}},                       // ai answered
 		{ID: "c-003", Replies: []reviewstore.Reply{{Author: "ai"}, {Author: "reviewer"}}}, // human follow-up → unanswered
 		{ID: "c-004", Replies: []reviewstore.Reply{{Author: "reviewer"}, {Author: "ai"}}}, // ai answered last
+		// #441: the AI flag decides, not the author name.
+		{ID: "c-005", Replies: []reviewstore.Reply{{Author: "claude", AI: true}}}, // ai answered under another name
+		{ID: "c-006", Replies: []reviewstore.Reply{{Author: "claude"}}},           // no flag → a human named claude
 	}
 	got := unansweredComments(cs)
 	ids := []string{}
 	for _, c := range got {
 		ids = append(ids, c.ID)
 	}
-	if len(ids) != 2 || ids[0] != "c-001" || ids[1] != "c-003" {
-		t.Fatalf("unansweredComments ids = %v, want [c-001 c-003]", ids)
+	if len(ids) != 3 || ids[0] != "c-001" || ids[1] != "c-003" || ids[2] != "c-006" {
+		t.Fatalf("unansweredComments ids = %v, want [c-001 c-003 c-006]", ids)
 	}
 }

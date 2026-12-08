@@ -97,7 +97,7 @@ func cmdApply(args []string) error {
 
 	date := time.Now().Format("2006-01-02")
 	for _, r := range in.Replies {
-		if _, err := reviewstore.AddReply(root, rel, r.ID, reviewstore.Reply{Author: author, Date: date, Body: r.Body, RevID: revID}); err != nil {
+		if _, err := reviewstore.AddReply(root, rel, r.ID, reviewstore.Reply{Author: author, AI: true, Date: date, Body: r.Body, RevID: revID}); err != nil {
 			return fmt.Errorf("本文は反映済みですが、%s への返信で失敗しました: %w", r.ID, err)
 		}
 	}

@@ -827,6 +827,32 @@ describe("CommentSidePane reader (#411)", () => {
     expect(h.onResolveToggle).toHaveBeenCalledWith("c1", "resolved", null);
   });
 
+  it("shows a turn as the AI's by the ai flag, whatever the author name (#441)", () => {
+    renderPane({
+      comments: [
+        comment("c1", {
+          author: "claude",
+          ai: true,
+          // One reply: with more, older turns fold away (collapsedTurnCount).
+          replies: [{ author: "claude", body: "フラグの無い返信" }],
+        }),
+      ],
+      selectedId: "c1",
+    });
+    const reader = screen.getByTestId("comment-reader");
+    const main = within(reader).getByTestId("comment-main-header");
+    expect(within(main).getByTestId("comment-author-badge")).toHaveTextContent("AI");
+    expect(within(main).getByText("claude")).toBeInTheDocument();
+    // The AI's comment is read-only to the reviewer.
+    expect(within(main).getByTestId("comment-delete")).toBeDisabled();
+    // Without the flag a reply named claude is a person's.
+    expect(
+      within(within(reader).getByTestId("comment-reply-header")).getByTestId(
+        "comment-author-badge"
+      )
+    ).toHaveTextContent("R");
+  });
+
   describe("thread actions sit at the foot (#440)", () => {
     // The row holding the reply button: resolve shares it, left of the button.
     const footerOf = (reader: HTMLElement) =>

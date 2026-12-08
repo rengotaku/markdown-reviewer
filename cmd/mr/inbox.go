@@ -42,12 +42,12 @@ func commentsSince(comments []reviewstore.Comment, since string) []reviewstore.C
 }
 
 // unansweredComments returns comments whose latest activity is not the AI's: no
-// replies at all, or a last reply whose author is not "ai". This catches both
+// replies at all, or a last reply not written by the AI (Reply.IsAI). This catches both
 // brand-new human comments and fresh human follow-ups on existing threads.
 func unansweredComments(comments []reviewstore.Comment) []reviewstore.Comment {
 	out := make([]reviewstore.Comment, 0, len(comments))
 	for _, c := range comments {
-		if len(c.Replies) == 0 || c.Replies[len(c.Replies)-1].Author != "ai" {
+		if len(c.Replies) == 0 || !c.Replies[len(c.Replies)-1].IsAI() {
 			out = append(out, c)
 		}
 	}

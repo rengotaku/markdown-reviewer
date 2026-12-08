@@ -71,8 +71,14 @@ func TestCommentAdd_AuthorFlag(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := storedComments(t)[0].Author; got != "bob" {
-		t.Errorf("author = %q, want bob", got)
+	c := storedComments(t)[0]
+	if c.Author != "bob" {
+		t.Errorf("author = %q, want bob", c.Author)
+	}
+	// #441: the CLI is the AI's entry point, so --author renames the turn but
+	// never makes it human.
+	if !c.AI {
+		t.Errorf("ai = false, want true regardless of --author")
 	}
 }
 

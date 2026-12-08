@@ -36,6 +36,7 @@ type CommentJSON struct {
 	Status  string               `json:"status"`
 	Replies []reviewstore.Reply  `json:"replies,omitempty"`
 	Anchors []reviewstore.Anchor `json:"anchors,omitempty"`
+	AI      bool                 `json:"ai,omitempty"`
 	Orphan  bool                 `json:"orphan"`
 }
 
@@ -56,6 +57,21 @@ type CommentsResponse struct {
 	Comments []CommentJSON   `json:"comments"`
 }
 
+// aiNormalizedReplies copies replies with AI set on every AI-written one, so
+// clients read the flag alone and never re-derive it from legacy author "ai"
+// data (#441).
+func aiNormalizedReplies(replies []reviewstore.Reply) []reviewstore.Reply {
+	if replies == nil {
+		return nil
+	}
+	out := make([]reviewstore.Reply, len(replies))
+	for i, r := range replies {
+		r.AI = r.IsAI()
+		out[i] = r
+	}
+	return out
+}
+
 // buildCommentJSON resolves a stored comment's anchor(s) against content into
 // the API shape. A comment may carry a single Anchor, an Anchors slice
 // (cross_section / multi-line inline, #162), or neither (global). Every
@@ -65,8 +81,8 @@ type CommentsResponse struct {
 func buildCommentJSON(content string, c reviewstore.Comment) CommentJSON {
 	out := CommentJSON{
 		ID: c.ID, Scope: c.Scope, GroupID: c.GroupID,
-		Author: c.Author, Date: c.Date, Ts: c.Ts, Body: c.Body,
-		Status: c.Status, Replies: c.Replies,
+		Author: c.Author, AI: c.IsAI(), Date: c.Date, Ts: c.Ts, Body: c.Body,
+		Status: c.Status, Replies: aiNormalizedReplies(c.Replies),
 		Anchor: c.Anchor, Anchors: c.Anchors,
 	}
 	anchors := reviewstore.AnchorsOf(c)
@@ -167,6 +183,7 @@ type CreateCommentRequest struct {
 	Body    string               `json:"body"`
 	Anchor  *reviewstore.Anchor  `json:"anchor"`
 	Anchors []reviewstore.Anchor `json:"anchors"`
+	AI      bool                 `json:"ai"`
 }
 
 // CreateComment appends a comment to the file's review.json. Requires the file
@@ -203,6 +220,7 @@ func (h *Handler) CreateComment(c *gin.Context) {
 	}
 	comment := reviewstore.Comment{
 		Scope: req.Scope, GroupID: req.GroupID, Author: req.Author,
+		AI:   req.AI || req.Author == reviewstore.AIAuthor,
 		Date: req.Date, Body: req.Body, Anchor: req.Anchor, Anchors: req.Anchors,
 	}
 	if c.Query("allow_orphan") != "1" && buildCommentJSON(body, comment).Orphan {
@@ -303,6 +321,7 @@ type ReplyRequest struct {
 	Author string `json:"author"`
 	Date   string `json:"date"`
 	Body   string `json:"body"`
+	AI     bool   `json:"ai"`
 }
 
 // AddReply appends a threaded reply to a comment.
@@ -326,7 +345,8 @@ func (h *Handler) AddReply(c *gin.Context) {
 		return
 	}
 	updated, err := reviewstore.AddReply(name, rel, id, reviewstore.Reply{
-		Author: req.Author, Date: req.Date, Body: req.Body,
+		Author: req.Author, AI: req.AI || req.Author == reviewstore.AIAuthor,
+		Date: req.Date, Body: req.Body,
 	})
 	if err != nil {
 		h.writeCommentErr(c, err)

@@ -20,6 +20,8 @@ export interface CommentAnchor {
 
 export interface CommentReply {
   author?: string;
+  /** Written by an AI (#441). The server also sets it on legacy author "ai" data. */
+  ai?: boolean;
   date?: string;
   /** Write time, RFC3339 with seconds. Absent on older data: use `date`. */
   ts?: string;
@@ -42,6 +44,8 @@ export interface CommentJSON {
   scope: CommentScope;
   group_id?: string;
   author?: string;
+  /** Written by an AI (#441). See CommentReply.ai. */
+  ai?: boolean;
   date?: string;
   /** Write time, RFC3339 with seconds. Absent on older data: use `date`. */
   ts?: string;

@@ -123,6 +123,63 @@ func TestComments_CRUDLifecycle(t *testing.T) {
 	assert.Empty(t, list.Comments)
 }
 
+// TestComments_AIFlag (#441): whether a turn is the AI's comes from the ai
+// flag, not the author name. A client may post under any display name with
+// ai:true; a free-form human name without the flag stays human; legacy
+// author "ai" data is still reported as AI.
+func TestComments_AIFlag(t *testing.T) {
+	useTempReviewStore(t)
+	h, root := setupFilesHandler(t)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "doc.md"), []byte("# Title\n"), 0o644))
+	require.Equal(t, http.StatusOK, serve(h, httptest.NewRequest(http.MethodPost, "/api/ingest/doc.md", nil)).Code)
+
+	rec := postJSON(t, h, http.MethodPost, "/api/comments/doc.md", handler.CreateCommentRequest{
+		Scope: "global", Author: "claude", AI: true, Body: "AI からの指摘",
+	})
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var created handler.CommentJSON
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&created))
+	assert.Equal(t, "claude", created.Author)
+	assert.True(t, created.AI)
+
+	require.Equal(t, http.StatusCreated, postJSON(t, h, http.MethodPost, "/api/comments/doc.md",
+		handler.CreateCommentRequest{Scope: "global", Author: "claude", Body: "人の指摘"}).Code)
+
+	for _, r := range []handler.ReplyRequest{
+		{Author: "claude", AI: true, Body: "AI の返信"},
+		{Author: "reviewer", Body: "人の返信"},
+		{Author: "ai", Body: "旧形式の AI の返信"},
+	} {
+		require.Equal(t, http.StatusOK, postJSON(t, h, http.MethodPost, "/api/replies/doc.md?id=c-001", r).Code)
+	}
+
+	rec = serve(h, httptest.NewRequest(http.MethodGet, "/api/comments/doc.md", nil))
+	var list handler.CommentsResponse
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&list))
+	require.Len(t, list.Comments, 2)
+	assert.True(t, list.Comments[0].AI)
+	assert.False(t, list.Comments[1].AI, "a human named claude without the flag stays human")
+	replies := list.Comments[0].Replies
+	require.Len(t, replies, 3)
+	assert.True(t, replies[0].AI)
+	assert.False(t, replies[1].AI)
+	assert.True(t, replies[2].AI, "legacy author ai is reported with the flag set")
+
+	// The legacy shape stays readable: a comment stored by an older mr CLI as
+	// author "ai" with no flag is still surfaced as AI.
+	_, err := reviewstore.AddComment("default", "doc.md", reviewstore.Comment{
+		Scope: "global", Author: "ai", Body: "旧形式の AI コメント",
+		Replies: []reviewstore.Reply{{Author: "ai", Body: "旧形式の返信"}},
+	})
+	require.NoError(t, err)
+	rec = serve(h, httptest.NewRequest(http.MethodGet, "/api/comments/doc.md", nil))
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&list))
+	require.Len(t, list.Comments, 3)
+	assert.True(t, list.Comments[2].AI)
+	require.Len(t, list.Comments[2].Replies, 1)
+	assert.True(t, list.Comments[2].Replies[0].AI)
+}
+
 // TestComments_CreateStampsLineFingerprint (#287) confirms the server stamps
 // a LineFingerprint onto the stored anchor at creation time, matching the
 // markup-stripped/trimmed text of the line it resolved to. Without this,

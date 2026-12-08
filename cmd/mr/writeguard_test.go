@@ -119,7 +119,7 @@ func TestCmdReply_BlocksOnDrift_ForceOverrides(t *testing.T) {
 		t.Fatal("cmdReply succeeded despite drift")
 	}
 
-	if rErr := cmdReply([]string{p, cm.ID, "reply text", "--force"}); rErr != nil {
+	if rErr := cmdReply([]string{p, cm.ID, "reply text", "--force", "--author", "claude"}); rErr != nil {
 		t.Fatalf("cmdReply with --force = %v, want nil", rErr)
 	}
 	got, ok, err := lookupComment(rel, cm.ID)
@@ -128,6 +128,10 @@ func TestCmdReply_BlocksOnDrift_ForceOverrides(t *testing.T) {
 	}
 	if len(got.Replies) != 1 || got.Replies[0].Body != "reply text" {
 		t.Fatalf("replies = %+v", got.Replies)
+	}
+	// #441: mr reply always flags the reply as AI, whatever --author says.
+	if r := got.Replies[0]; r.Author != "claude" || !r.AI {
+		t.Errorf("reply = %+v, want author claude with ai=true", r)
 	}
 }
 

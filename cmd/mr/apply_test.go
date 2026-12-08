@@ -77,8 +77,8 @@ func TestApply_EditsAndRepliesInOneCall(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("lookupComment: ok=%v err=%v", ok, err)
 	}
-	if len(c.Replies) != 1 || c.Replies[0].Author != "ai" || c.Replies[0].Body != "直しました" {
-		t.Errorf("replies = %+v, want one reply from ai", c.Replies)
+	if len(c.Replies) != 1 || c.Replies[0].Author != "ai" || !c.Replies[0].AI || c.Replies[0].Body != "直しました" {
+		t.Errorf("replies = %+v, want one AI-flagged reply from ai", c.Replies)
 	}
 	if c.Status != reviewstore.StatusOpen {
 		t.Errorf("status = %q, apply must not resolve", c.Status)

@@ -8,6 +8,8 @@ import {
 
 interface Props {
   author?: string;
+  /** Written by an AI (#441): the badge reads "AI" whatever the name is. */
+  ai?: boolean;
   date?: string;
   /** Compact rows drop the name and keep the badge + time. */
   showName?: boolean;
@@ -16,7 +18,7 @@ interface Props {
 /** Who wrote a comment and how long ago (#253). An AI and a person take turns
  *  in these threads, so the badge is colour-coded by author rather than being
  *  a neutral avatar: at a glance the reader can tell whose turn it was. */
-export function CommentAuthor({ author, date, showName = true }: Props) {
+export function CommentAuthor({ author, ai, date, showName = true }: Props) {
   return (
     <Box
       sx={{
@@ -50,11 +52,11 @@ export function CommentAuthor({ author, date, showName = true }: Props) {
           fontWeight: 700,
           lineHeight: 1,
           // #364: the same colour as the author's stripe on thread entries.
-          bgcolor: authorColor(author),
+          bgcolor: authorColor({ author, ai }),
           color: "common.white",
         }}
       >
-        {authorInitials(author)}
+        {authorInitials({ author, ai })}
       </Box>
       {showName && (
         <Typography
