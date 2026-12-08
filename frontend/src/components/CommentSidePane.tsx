@@ -477,7 +477,9 @@ interface Props {
   agentSentAt?: number | null;
   /** A new anchored comment being written (#425). Takes the reader's place;
    *  null when none is open. */
-  newComment?: NewCommentDraftProps | null;
+  /** `id` tells drafts apart: a new one remounts the field, so a discarded
+   *  body never carries over to another range (#444). */
+  newComment?: (NewCommentDraftProps & { id?: number }) | null;
 }
 
 const NO_NEW_REPLIES: ReadonlyMap<string, number> = new Map();
@@ -883,7 +885,7 @@ export function CommentSidePane({
       >
         {newComment && (!reviewActive || comments.length === 0) ? (
           // The first comment of a file (or one just ingested): no list yet.
-          <NewCommentDraft {...newComment} />
+          <NewCommentDraft key={newComment.id} {...newComment} />
         ) : !reviewActive ? (
           <Box sx={{ p: 2 }}>
             <Typography variant="body2" color="text.secondary">
@@ -948,7 +950,7 @@ export function CommentSidePane({
               />
             )}
             {newComment ? (
-              <NewCommentDraft {...newComment} />
+              <NewCommentDraft key={newComment.id} {...newComment} />
             ) : (
               <CommentReader
                 comment={readerComment}

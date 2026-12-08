@@ -2441,6 +2441,59 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
     await expectReaderOn("c-300");
     expect(screen.queryByTestId("new-comment-draft")).not.toBeInTheDocument();
   });
+
+  // #444: starting a comment on another range replaces the draft, so it has to
+  // ask first when there is text to lose.
+  async function commentOnAnotherRange(opened: Awaited<ReturnType<typeof openWithDraft>>) {
+    await act(async () => {
+      opened.ed.commands.setTextSelection({ from: 1, to: 3 });
+    });
+    await opened.user.click(screen.getByTestId("editor-add-comment"));
+  }
+
+  it("#444: 空の下書きのまま別の範囲にコメントすると、確認なしにその範囲の下書きに替える", async () => {
+    const opened = await openWithDraft();
+    const before = screen.getByTestId("new-comment-snippet").textContent;
+
+    await commentOnAnotherRange(opened);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("new-comment-snippet").textContent).not.toBe(before)
+    );
+    expect(useConfirm.getState().pending).toBeNull();
+  });
+
+  it("#444: 入力のある下書きで別の範囲にコメントすると確認を出し、続けるなら入力と範囲を残す", async () => {
+    const opened = await openWithDraft();
+    const before = screen.getByTestId("new-comment-snippet").textContent;
+    await opened.user.type(screen.getByTestId("comment-reply-input"), "書きかけ");
+
+    await commentOnAnotherRange(opened);
+
+    await waitFor(() => expect(useConfirm.getState().pending).not.toBeNull());
+    await act(async () => {
+      useConfirm.getState().resolve(false);
+    });
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("書きかけ");
+    expect(screen.getByTestId("new-comment-snippet").textContent).toBe(before);
+  });
+
+  it("#444: 入力のある下書きで別の範囲にコメントし、破棄を選ぶとその範囲の空の下書きになる", async () => {
+    const opened = await openWithDraft();
+    const before = screen.getByTestId("new-comment-snippet").textContent;
+    await opened.user.type(screen.getByTestId("comment-reply-input"), "書きかけ");
+
+    await commentOnAnotherRange(opened);
+
+    await waitFor(() => expect(useConfirm.getState().pending).not.toBeNull());
+    await act(async () => {
+      useConfirm.getState().resolve(true);
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("new-comment-snippet").textContent).not.toBe(before)
+    );
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("");
+  });
 });
 
 /** The element the editor body was scrolled to. Selecting a comment also

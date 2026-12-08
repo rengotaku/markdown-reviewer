@@ -62,4 +62,53 @@ describe("new-comment draft across list refetches", () => {
     expect(screen.getByTestId("new-comment-draft")).toBeInTheDocument();
     expect(screen.getByTestId("comment-reply-input")).toHaveValue("書きかけ");
   });
+
+  // #444: a draft for another range replaces this one in the same render when
+  // the reader chose to discard; its text must not carry over.
+  it("starts empty when the draft is replaced by one with another id", async () => {
+    const user = userEvent.setup();
+    let body = "";
+    const draft = (id: number, snippet: string) => ({
+      id,
+      snippet,
+      heading: "",
+      onDraftChange: (v: string) => {
+        body = v;
+      },
+      getInitialBody: () => body,
+      onSubmit: vi.fn(),
+      onCancel: vi.fn(),
+    });
+    const ui = (newComment: ReturnType<typeof draft>) => (
+      <CommentSidePane
+        root="works"
+        filePath="doc.md"
+        comments={[]}
+        reviewActive
+        canAddComment
+        selectedId={null}
+        onRefresh={vi.fn()}
+        onAddComment={vi.fn()}
+        onAddGlobal={vi.fn()}
+        onDelete={vi.fn()}
+        onResolveToggle={vi.fn()}
+        onReply={vi.fn()}
+        onEdit={vi.fn()}
+        onEditReply={vi.fn()}
+        onDeleteReply={vi.fn()}
+        onJump={vi.fn()}
+        onSelect={vi.fn()}
+        newComment={newComment}
+      />
+    );
+    const { rerender } = render(ui(draft(1, "前の範囲")));
+    await user.type(screen.getByTestId("comment-reply-input"), "破棄する本文");
+
+    // What the page does on discard: clear the body, then open the new draft.
+    body = "";
+    rerender(ui(draft(2, "別の範囲")));
+
+    expect(screen.getByTestId("new-comment-snippet")).toHaveTextContent("別の範囲");
+    expect(screen.getByTestId("comment-reply-input")).toHaveValue("");
+  });
 });
