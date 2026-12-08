@@ -24,8 +24,17 @@ function createEditor() {
 }
 
 /** Runs the editor's handlePaste props with a clipboard holding html and plain text. */
-function paste(ed: Editor, html: string, plain: string): boolean {
-  const data: Record<string, string> = { "text/html": html, "text/plain": plain };
+function paste(
+  ed: Editor,
+  html: string,
+  plain: string,
+  extra: Record<string, string> = {}
+): boolean {
+  const data: Record<string, string> = {
+    "text/html": html,
+    "text/plain": plain,
+    ...extra,
+  };
   const event = {
     clipboardData: { getData: (type: string) => data[type] ?? "" },
   } as unknown as ClipboardEvent;
@@ -99,5 +108,27 @@ describe("MarkdownPaste", () => {
   it("leaves a paste that parses to nothing to ProseMirror", () => {
     const ed = createEditor();
     expect(paste(ed, vscodeHtml("   "), "   ")).toBe(false);
+  });
+
+  it("parses VS Code html as markdown when VS Code marks the copy as markdown", () => {
+    const ed = createEditor();
+    const extra = {
+      "vscode-editor-data": JSON.stringify({ version: 1, mode: "markdown" }),
+    };
+    expect(paste(ed, vscodeHtml(MARKDOWN), MARKDOWN, extra)).toBe(true);
+    expect(ed.getHTML()).toContain("<h1>見出し</h1>");
+  });
+
+  it("pastes VS Code code of another language as a code block, unchanged", () => {
+    const ed = createEditor();
+    const code = "# comment\nx = a * b * c";
+    const extra = {
+      "vscode-editor-data": JSON.stringify({ version: 1, mode: "python" }),
+    };
+    expect(paste(ed, vscodeHtml(code), code, extra)).toBe(true);
+    const html = ed.getHTML();
+    expect(html).toContain('<pre><code class="language-python">');
+    expect(html).toContain("# comment");
+    expect(html).toContain("x = a * b * c");
   });
 });
