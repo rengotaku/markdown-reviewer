@@ -287,6 +287,7 @@ export const handlers = [
         scope: body.scope ?? "inline",
         body: body.body ?? "",
         author: body.author,
+        ai: body.ai,
         date: body.date,
         status: "open",
         anchor: body.anchor,

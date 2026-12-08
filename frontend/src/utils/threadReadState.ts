@@ -1,4 +1,4 @@
-import { isAiAuthored } from "./commentPresentation";
+import { isAiAuthored, type TurnAuthor } from "./commentPresentation";
 
 const KEY_PREFIX = "mr.threadSeen.";
 
@@ -35,11 +35,11 @@ export function writeSeenTurns(key: string, count: number): void {
 /** Index of the first AI turn at or after `seen` (turns before it were read),
  *  or null. The reader's own turns never count as unread. */
 export function firstUnreadAiTurn(
-  authors: ReadonlyArray<string | undefined>,
+  turns: ReadonlyArray<TurnAuthor>,
   seen: number
 ): number | null {
-  for (let i = Math.max(0, seen); i < authors.length; i++) {
-    if (isAiAuthored(authors[i])) return i;
+  for (let i = Math.max(0, seen); i < turns.length; i++) {
+    if (isAiAuthored(turns[i])) return i;
   }
   return null;
 }

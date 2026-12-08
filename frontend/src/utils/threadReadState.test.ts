@@ -9,6 +9,9 @@ import {
 
 const K = threadSeenKey("r", "a.md", "c1");
 
+/** Turns written by the reader ("me") or the AI ("ai", the legacy author). */
+const turns = (...authors: string[]) => authors.map((author) => ({ author }));
+
 afterEach(() => {
   vi.restoreAllMocks();
   window.localStorage.clear();
@@ -16,14 +19,19 @@ afterEach(() => {
 
 describe("firstUnreadAiTurn", () => {
   it("finds the first AI turn not yet seen", () => {
-    expect(firstUnreadAiTurn(["me", "ai", "me", "ai", "ai"], 3)).toBe(3);
+    expect(firstUnreadAiTurn(turns("me", "ai", "me", "ai", "ai"), 3)).toBe(3);
+  });
+  it("goes by the ai flag, not the name (#441)", () => {
+    expect(
+      firstUnreadAiTurn([{ author: "me" }, { author: "claude" }, { author: "claude", ai: true }], 1)
+    ).toBe(2);
   });
   it("ignores the reader's own new turns", () => {
-    expect(firstUnreadAiTurn(["me", "ai", "me", "me"], 2)).toBeNull();
+    expect(firstUnreadAiTurn(turns("me", "ai", "me", "me"), 2)).toBeNull();
   });
   it("is null when everything was seen", () => {
-    expect(firstUnreadAiTurn(["me", "ai"], 2)).toBeNull();
-    expect(firstUnreadAiTurn(["me", "ai"], 5)).toBeNull();
+    expect(firstUnreadAiTurn(turns("me", "ai"), 2)).toBeNull();
+    expect(firstUnreadAiTurn(turns("me", "ai"), 5)).toBeNull();
   });
 });
 

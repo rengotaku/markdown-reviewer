@@ -28,7 +28,7 @@ API 全仕様:             GET <base-url>/api/help
 mr inbox    [--root NAME] [--all]    # open コメントを持つファイルを更新の新しい順に一覧
 mr comments <path> [--json] [--since ID] [--unanswered]   # コメント一覧（解決位置 / orphan）
 mr review   <path> [--all] [--since ID] [--unanswered]    # open コメントを整形 Markdown で（/api/review 相当）
-mr reply    <path> <id> <text> [--author NAME]   # スレッド返信（既定 author=ai）
+mr reply    <path> <id> <text> [--author NAME]   # スレッド返信（既定 author=ai。常に ai: true）
 mr apply    <path> [<json-file>|-] [--author NAME] [--force]  # 本文の修正と返信を 1 回で反映
 mr resolve  <path> <id>              # resolved にする
 mr reopen   <path> <id>              # resolved を open に戻す
@@ -76,6 +76,7 @@ mr comment add <path> --snippet TEXT [--heading H]... [--occurrence N] [--author
   `--heading` を外して `--snippet` と `--occurrence` だけで指す
 - `--occurrence` は 0 始まり（既定 0）。負の値はエラー
 - `--author` の既定は `ai`（`mr reply` と同じ）。作成するコメントは `scope: inline`・`status: open`
+- `mr` CLI が書くコメント・返信（`mr comment add` / `mr reply` / `mr apply`）は、`--author` に何を渡しても常に `ai: true` になる
 - 作成前に本文に対してアンカーを解決し、解決できなければ何も書かずに exit 1（snippet が本文に何回
   出るかを併せて表示する）。`POST /api/comments` が 422 で拒否するのと同じ基準で、行指紋
   （`line_fingerprint`）も同じ処理で付ける
@@ -157,16 +158,23 @@ hint URL は環境変数 `MARKDOWN_REVIEWER_BASE_URL` で固定でき、未設�
     { "id": "c-001", "scope": "inline", "author": "reviewer", "date": "2026-11-26", "ts": "2026-11-26T17:19:13+09:00", "body": "36 時間では？",
       "status": "open", "anchor": {"heading_path":["## トークンの期限"],"snippet":"24 時間","occurrence":0},
       "context": {"heading_path":["## トークンの期限"],"line_range":[5,5]}, "orphan": false,
-      "replies": [{"author":"ai","date":"2026-11-26","ts":"2026-11-26T17:30:02+09:00","rev_id":"r-003","body":"直しました"}] },
+      "replies": [{"author":"ai","ai":true,"date":"2026-11-26","ts":"2026-11-26T17:30:02+09:00","rev_id":"r-003","body":"直しました"}] },
     { "id": "c-002", "scope": "global", "body": "もう少し簡潔に", "status": "resolved", "context": null, "orphan": false }
   ]
 }
 ```
 
+`ai: true` は、そのコメント・返信を AI が書いたことを表す（人が書いたものには付かない）。
+画面は `author` ではなく `ai` を見て AI の表示（アバター「AI」・赤）にし、AI のコメント・返信を
+編集・削除できないようにする。`author` は表示名で、AI が書いたものでも `ai` 以外の名前でよい。
+`ai` が無い時期に `author: "ai"` で保存されたコメント・返信にも、取得時は `ai: true` を付けて返す。
+
 ## POST /api/comments/*path
 
 コメントを作成する（**ファイルが取り込み済み=review 状態であること**。draft は 409）。
-ボディ: `{ scope, body, author?, date?, group_id?, anchor?{heading_path,snippet,occurrence}, anchors?[] }`。
+ボディ: `{ scope, body, author?, ai?, date?, group_id?, anchor?{heading_path,snippet,occurrence}, anchors?[] }`。
+AI が書くコメントは `"ai": true` を付ける（付けないと、`author` が何であっても人のコメントとして表示される）。
+`author: "ai"` だけを送った場合も `ai: true` として保存する。
 `id` はサーバが採番（`c-NNN`）、`status` は `open` 既定。`ts`（RFC3339・秒まで）もサーバが書き込み時刻で入れる（`date` は日付のみのまま。古いデータには `ts` が無いので、無いときは `date` を使う）。201 で作成コメントを返す。
 
 アンカー付きのコメントは、作成時点の正典本文でアンカーを解決できなければ **422** で拒否され、
@@ -185,7 +193,7 @@ status / body を更新する。ボディは `{ "status": "resolved" }`（`open`
 
 ## POST /api/replies/*path?id=<id>
 
-コメントにスレッド返信を追加する。ボディ: `{ body, author?, date? }`。返信にもサーバが `ts` を入れる。`mr apply` が本文を直したときは、同じ呼び出しで書いた返信に、その修正が作った版の id を `rev_id` として入れる（本文を直さない返信には無い）。
+コメントにスレッド返信を追加する。ボディ: `{ body, author?, ai?, date? }`。`ai` の扱いは `POST /api/comments` と同じ。返信にもサーバが `ts` を入れる。`mr apply` が本文を直したときは、同じ呼び出しで書いた返信に、その修正が作った版の id を `rev_id` として入れる（本文を直さない返信には無い）。
 resolved なコメントには追加できない（409。先に `?status=open` で reopen する）。
 
 ## GET /api/review/*path

@@ -1,25 +1,33 @@
 /** Presentation helpers shared by the comment list and the editor popovers. */
 
-/** Comments are written by an AI and by people, alternating. The marker is the
- *  "ai" author (mr CLI default; see cmd/mr/inbox.go). */
+/** The author value the mr CLI wrote for the AI before the `ai` flag existed
+ *  (#441). Data stored that way still counts as the AI's. */
 export const AI_AUTHOR = "ai";
 
-export const isAiAuthored = (author?: string): boolean => author === AI_AUTHOR;
+/** Who wrote one turn (a comment or a reply): the display name, and whether an
+ *  AI wrote it. #441: the flag decides, so an AI may post under any name. */
+export interface TurnAuthor {
+  author?: string;
+  ai?: boolean;
+}
+
+/** Comments are written by an AI and by people, alternating. */
+export const isAiAuthored = (turn?: TurnAuthor): boolean =>
+  turn?.ai === true || turn?.author === AI_AUTHOR;
 
 /** The text standing in for an avatar: "AI" for the AI and "R" (reviewer)
  *  for anyone else. #364: mr is used by one person, so telling reviewers apart
  *  by name isn't worth the width; the name is on the badge's hover instead. */
-export function authorInitials(author?: string): string {
-  const name = (author ?? "").trim();
-  if (!name) return "?";
-  return isAiAuthored(name) ? "AI" : "R";
+export function authorInitials(turn?: TurnAuthor): string {
+  if (isAiAuthored(turn)) return "AI";
+  return (turn?.author ?? "").trim() ? "R" : "?";
 }
 
 /** #364: the one colour that stands for an author, shared by the avatar badge
  *  and the stripe on that author's thread entries: red for the AI, blue for
  *  the reviewer (MUI palette keys). */
-export function authorColor(author?: string): "error.main" | "primary.main" {
-  return isAiAuthored(author) ? "error.main" : "primary.main";
+export function authorColor(turn?: TurnAuthor): "error.main" | "primary.main" {
+  return isAiAuthored(turn) ? "error.main" : "primary.main";
 }
 
 /**

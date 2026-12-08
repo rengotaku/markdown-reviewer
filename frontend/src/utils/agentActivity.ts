@@ -62,7 +62,7 @@ export function threadFingerprint(c: CommentJSON): string {
 }
 
 const aiReplyCount = (c: CommentJSON) =>
-  (c.replies ?? []).filter((r) => isAiAuthored(r.author)).length;
+  (c.replies ?? []).filter((r) => isAiAuthored(r)).length;
 
 /** AI replies only: they are read-only to the reviewer, so unlike the reader's
  *  own replies they never disappear and the count only grows. */
@@ -82,7 +82,7 @@ export function sentFingerprints(comments: ReadonlyArray<CommentJSON>): Map<stri
  *  has nothing left for the AI to write. */
 export function awaitsAiReply(c: CommentJSON): boolean {
   const replies = c.replies ?? [];
-  const last = replies.length > 0 ? replies[replies.length - 1].author : c.author;
+  const last = replies.length > 0 ? replies[replies.length - 1] : c;
   return !isAiAuthored(last);
 }
 

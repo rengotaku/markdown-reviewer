@@ -6,10 +6,12 @@ import { CommentAuthor } from "../CommentAuthor";
 export function TurnHeader({
   turn,
   author,
+  ai,
   time,
 }: {
   turn: number;
   author?: string;
+  ai?: boolean;
   time: string;
 }) {
   return (
@@ -25,7 +27,7 @@ export function TurnHeader({
       >
         #{turn}
       </Typography>
-      <CommentAuthor author={author} />
+      <CommentAuthor author={author} ai={ai} />
       {time && (
         <Typography
           variant="caption"

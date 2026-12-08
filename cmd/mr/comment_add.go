@@ -104,6 +104,7 @@ func cmdCommentAdd(args []string) error {
 	created, err := reviewstore.AddComment(root, rel, reviewstore.Comment{
 		Scope:  "inline",
 		Author: author,
+		AI:     true,
 		Date:   time.Now().Format("2006-01-02"),
 		Body:   text,
 		Anchor: &anchor,

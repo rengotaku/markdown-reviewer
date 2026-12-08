@@ -64,6 +64,10 @@ type Anchor struct {
 	Orphan          bool     `json:"orphan,omitempty"`
 }
 
+// AIAuthor is the author value the mr CLI wrote for AI turns before the AI
+// flag existed (#441). Data stored that way still counts as AI.
+const AIAuthor = "ai"
+
 // Reply is one threaded response under a comment.
 type Reply struct {
 	Author string `json:"author,omitempty"`
@@ -76,6 +80,9 @@ type Reply struct {
 	// call as this reply, i.e. the body edit that came with it. Empty when the
 	// reply was written without a body edit.
 	RevID string `json:"rev_id,omitempty"`
+	// AI marks a reply written by an AI agent, independent of the display
+	// name in Author (#441).
+	AI bool `json:"ai,omitempty"`
 }
 
 // Comment is one review note stored in review.json. Anchor is nil for global
@@ -92,7 +99,16 @@ type Comment struct {
 	Replies []Reply  `json:"replies,omitempty"`
 	Anchor  *Anchor  `json:"anchor,omitempty"`
 	Anchors []Anchor `json:"anchors,omitempty"`
+	// AI marks a comment written by an AI agent (#441). See Reply.AI.
+	AI bool `json:"ai,omitempty"`
 }
+
+// IsAI reports whether the reply was written by an AI agent: the AI flag, or
+// the legacy author value "ai".
+func (r Reply) IsAI() bool { return r.AI || r.Author == AIAuthor }
+
+// IsAI reports whether the comment was written by an AI agent. See Reply.IsAI.
+func (c Comment) IsAI() bool { return c.AI || c.Author == AIAuthor }
 
 // Review is the review.json document.
 type Review struct {

@@ -7,23 +7,28 @@ import {
 } from "./commentPresentation";
 
 describe("commentPresentation", () => {
-  it("marks only the ai author", () => {
-    expect(isAiAuthored("ai")).toBe(true);
-    expect(isAiAuthored("aiko")).toBe(false);
+  it("marks the ai flag, and the legacy ai author", () => {
+    expect(isAiAuthored({ author: "claude", ai: true })).toBe(true);
+    expect(isAiAuthored({ author: "ai" })).toBe(true);
+    expect(isAiAuthored({ author: "claude" })).toBe(false);
+    expect(isAiAuthored({ author: "aiko" })).toBe(false);
     expect(isAiAuthored(undefined)).toBe(false);
   });
 
   it("uses AI for the AI and R for any reviewer", () => {
-    expect(authorInitials("ai")).toBe("AI");
-    expect(authorInitials("alice")).toBe("R");
-    expect(authorInitials("岸良")).toBe("R");
-    expect(authorInitials("")).toBe("?");
+    expect(authorInitials({ author: "ai" })).toBe("AI");
+    expect(authorInitials({ author: "claude", ai: true })).toBe("AI");
+    expect(authorInitials({ author: "claude" })).toBe("R");
+    expect(authorInitials({ author: "alice" })).toBe("R");
+    expect(authorInitials({ author: "岸良" })).toBe("R");
+    expect(authorInitials({ author: "" })).toBe("?");
     expect(authorInitials(undefined)).toBe("?");
   });
 
   it("colours the AI red and any reviewer blue", () => {
-    expect(authorColor("ai")).toBe("error.main");
-    expect(authorColor("alice")).toBe("primary.main");
+    expect(authorColor({ author: "ai" })).toBe("error.main");
+    expect(authorColor({ author: "claude", ai: true })).toBe("error.main");
+    expect(authorColor({ author: "alice" })).toBe("primary.main");
     expect(authorColor(undefined)).toBe("primary.main");
   });
 

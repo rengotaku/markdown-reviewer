@@ -303,6 +303,7 @@ func cmdReply(args []string) error {
 	}
 	cm, err := reviewstore.AddReply(root, rel, pos[1], reviewstore.Reply{
 		Author: author,
+		AI:     true,
 		Date:   time.Now().Format("2006-01-02"),
 		Body:   pos[2],
 	})

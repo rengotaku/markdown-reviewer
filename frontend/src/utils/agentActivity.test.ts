@@ -163,6 +163,13 @@ describe("awaitsAiReply (#372)", () => {
     ).toBe(true);
     expect(awaitsAiReply({ ...comment("c1", []), author: "ai" })).toBe(false);
   });
+
+  it("goes by the ai flag, not the name (#441)", () => {
+    const base = { ...comment("c1", []), author: "kishira" };
+    expect(awaitsAiReply({ ...base, replies: [{ author: "claude", ai: true, body: "r" }] })).toBe(false);
+    expect(awaitsAiReply({ ...base, replies: [{ author: "claude", body: "r" }] })).toBe(true);
+    expect(replyCounts([{ ...base, replies: [{ author: "claude", ai: true, body: "r" }] }]).get("c1")).toBe(1);
+  });
 });
 
 describe("agentLabel", () => {

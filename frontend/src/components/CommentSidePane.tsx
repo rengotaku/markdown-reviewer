@@ -1034,10 +1034,10 @@ function ReaderCard({
 }: ReaderCardProps) {
   const replies = c.replies?.length ?? 0;
   const resolved = c.status === "resolved";
-  const aiOwned = isAiAuthored(c.author);
+  const aiOwned = isAiAuthored(c);
   const turnAuthors = useMemo(
-    () => [c.author, ...(c.replies ?? []).map((r) => r.author)],
-    [c.author, c.replies]
+    () => [{ author: c.author, ai: c.ai }, ...(c.replies ?? [])],
+    [c.author, c.ai, c.replies]
   );
   const { unreadFrom, collapsed } = useThreadReadState(c.id, turnAuthors, root, filePath);
   const [expandedOlder, setExpandedOlder] = useState(false);
@@ -1086,6 +1086,7 @@ function ReaderCard({
           (author, edit / delete on the right). */}
           <ThreadEntryHeader
             author={c.author}
+            ai={c.ai}
             turn={1}
             time={formatTurnTime(c.ts, c.date)}
             testid="comment-main-header"
@@ -1677,7 +1678,7 @@ export function CommentRow({
   const badge = SCOPE_BADGE[c.scope];
   const resolved = c.status === "resolved";
   const canJump = c.scope !== "global" && !c.orphan;
-  const aiOwned = isAiAuthored(c.author);
+  const aiOwned = isAiAuthored(c);
 
   const submitReply = () => {
     const body = replyBody.trim();
@@ -2028,6 +2029,7 @@ interface ReplyRowProps {
  *  the detail dialog. */
 function ThreadEntryHeader({
   author,
+  ai,
   date,
   turn,
   time = "",
@@ -2035,6 +2037,7 @@ function ThreadEntryHeader({
   children,
 }: {
   author?: string;
+  ai?: boolean;
   date?: string;
   /** Turn number: when given, the bar leads with #n, the author's name and
    *  `time` instead of the badge and date. */
@@ -2064,10 +2067,10 @@ function ThreadEntryHeader({
       {/* #364: the author is the badge alone (name on hover), and the badge's
           colour replaces the stripe that used to lead the bar. */}
       {turn !== undefined ? (
-        <TurnHeader turn={turn} author={author} time={time} />
+        <TurnHeader turn={turn} author={author} ai={ai} time={time} />
       ) : (
         <>
-          <CommentAuthor author={author} showName={false} />
+          <CommentAuthor author={author} ai={ai} showName={false} />
           {date && (
             <Typography variant="caption" color="text.secondary">
               · {date}
@@ -2097,7 +2100,7 @@ function ReplyRow({
 }: ReplyRowProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [editBody, setEditBody] = useState(r.body);
-  const aiOwned = isAiAuthored(r.author);
+  const aiOwned = isAiAuthored(r);
 
   const startEdit = () => {
     setEditBody(r.body);
@@ -2130,6 +2133,7 @@ function ReplyRow({
     >
       <ThreadEntryHeader
         author={r.author}
+        ai={r.ai}
         date={outerTestid === "comment-reply" ? undefined : r.date}
         turn={turn}
         time={turn === undefined ? undefined : formatTurnTime(r.ts, r.date)}
