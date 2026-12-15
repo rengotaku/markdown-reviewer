@@ -11,10 +11,12 @@ HTTP handler → agent.Sender → agent.Service → agent.Adapter
                                                ↓
                                          terminal.Writer
                                                ↑
-                                          iterm.Writer
+                                  terminal.Fallback (ptywrap.Writer → iterm.Writer)
 ```
 
 `internal/agentsetup` が実装を組み合わせる構成登録箇所です。HTTP ハンドラーと画面は Claude の JSON・環境変数・状態値・iTerm2 を参照しません。
+
+Linux では `mr claude` が claude を pty ラッパー経由で起動し、tty ごとの Unix socket で入力を受ける（`internal/terminal/ptywrap`）。セッション検出は `/proc/<pid>` を見る（`internal/claudeterm/process_linux.go`）。ラッパーを通さないセッションは `ErrNoTerminal` になり、画面はコマンドのコピーへフォールバックする。
 
 ## 共通側の責務
 

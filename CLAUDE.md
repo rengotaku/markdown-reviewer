@@ -45,6 +45,7 @@ mr apply    <path> [<json-file>|-] [--author NAME] [--force]  # 本文の修正�
 mr resolve  <path> <id> [--force]                        # resolved にする
 mr reopen   <path> <id> [--force]                        # resolved を open に戻す
 mr open     <path|root-dir> [<extra-path>...] [--comment ID] [--print [--replace-slot]]  # Web UI で開く（--print: URL のみ出力）
+mr claude   [claude args...]                              # pty ラッパー経由で claude を起動（Linux の「AI へ送信」用）
 mr comment add <path> --snippet TEXT [--heading H]... [--occurrence N] [--author NAME] [--force] <text>  # アンカー付きコメントを作る（既定 author=ai）
 mr revisions <path> [--json]                              # 履歴一覧（新しい順・id / 日時 / author）
 mr restore  <path> <id> [--author NAME]                   # その版へ書き戻す（既定 author=external）

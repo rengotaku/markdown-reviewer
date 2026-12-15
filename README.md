@@ -86,9 +86,12 @@ mr reply    <path> <id> <text> [--author NAME]           # スレッド返信（
 mr resolve  <path> <id>                                  # resolved にする
 mr reopen   <path> <id>                                  # resolved を open に戻す
 mr open     <path|root-dir> [<extra-path>...] [--print]   # Web UI で開く（--print: URL のみ出力）
+mr claude   [claude args...]                              # pty ラッパー経由で claude を起動（Linux の「AI へ送信」用）
 ```
 
 パスは絶対 / cwd 相対のどちらでもよい。ルートは `REVIEW_ROOTS` 環境変数、無ければ launchd plist から自動解決する。
+
+`mr claude` は claude を pty ラッパー経由で起動し、Web UI の「AI へ送信」を端末エミュレータに依存せず届ける（Linux 向け。macOS の既存 iTerm2 経路も並行して使える）。ラッパーは tty ごとに `$XDG_RUNTIME_DIR/markdown-reviewer/*.sock` を立て、サーバがそこへコマンド文字列と Enter を送る。`claude` を直接起動したセッションには送れず、従来どおりコマンドのコピーにフォールバックする。
 
 `mr open` は渡されたパスから Web UI の `/{root}/{path}` deeplink を組み立てるので、手で作る必要はない。設定済み root のディレクトリそのもの（例: `mr open ~/code/<repo>`）を渡すと `/{root}` を開き、ファイル未選択のままその root のツリーを表示する。接続先は `MARKDOWN_REVIEWER_BASE_URL` → `PORT` → launchd plist の `PORT` → サーバ既定ポート（`8080`）の順に解決する。
 

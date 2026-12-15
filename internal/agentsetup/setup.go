@@ -6,12 +6,15 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"markdown-reviewer/internal/agent"
 	"markdown-reviewer/internal/claudeterm"
 	"markdown-reviewer/internal/reviewstore"
+	"markdown-reviewer/internal/terminal"
 	"markdown-reviewer/internal/terminal/iterm"
+	"markdown-reviewer/internal/terminal/ptywrap"
 )
 
 type registration struct {
@@ -19,8 +22,18 @@ type registration struct {
 	opener  func() (agent.Identity, bool)
 }
 
+// terminalWriters prefers the pty wrapper (works on any terminal emulator),
+// then falls back to iTerm2 on macOS where existing sessions run unwrapped.
+func terminalWriters() terminal.Writer {
+	writers := terminal.Fallback{ptywrap.Writer{}}
+	if runtime.GOOS == "darwin" {
+		writers = append(writers, iterm.Writer{})
+	}
+	return writers
+}
+
 var registrations = []registration{
-	{adapter: func() agent.Adapter { return claudeterm.New(iterm.Writer{}) }, opener: claudeterm.OpenerIdentity},
+	{adapter: func() agent.Adapter { return claudeterm.New(terminalWriters()) }, opener: claudeterm.OpenerIdentity},
 }
 
 func NewService() *agent.Service {

@@ -14,6 +14,7 @@
 //	mr resolve  <path> <id> [--force]  mark a comment resolved
 //	mr reopen   <path> <id> [--force]  reopen a resolved comment
 //	mr open     <path|root-dir> [<extra-path>...] [--comment ID] [--print [--replace-slot]]  open the file in the web UI
+//	mr claude   [claude args...]  run claude under the pty terminal wrapper (Linux AI send)
 //	mr revisions <path> [--json]  list revision history, newest first
 //	mr restore  <path> <id> [--author NAME]  restore the canonical body to
 //	                                          revision id (default author "external")
@@ -46,6 +47,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -78,6 +80,8 @@ func main() {
 		err = cmdSetStatus(args, reviewstore.StatusOpen)
 	case "open":
 		err = cmdOpen(args)
+	case "claude":
+		err = cmdClaude(args)
 	case "revisions":
 		err = cmdRevisions(args)
 	case "restore":
@@ -95,6 +99,10 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
+		var status interface{ ExitCode() int }
+		if errors.As(err, &status) {
+			os.Exit(status.ExitCode())
+		}
 		fmt.Fprintln(os.Stderr, "mr: "+err.Error())
 		os.Exit(1)
 	}
@@ -112,6 +120,7 @@ Usage:
   mr resolve  <path> <id> [--force]    mark a comment resolved
   mr reopen   <path> <id> [--force]    reopen a resolved comment
   mr open     <path|root-dir> [<extra-path>...] [--comment ID] [--print [--replace-slot]]  open the file in the web UI (--print: URL only)
+  mr claude   [claude args...]         run claude under the terminal wrapper (Linux: AI send button support)
   mr comment add <path> --snippet TEXT [--heading H]... [--occurrence N] [--author NAME] [--force] <text>
                                        create an anchored comment (default author "ai")
   mr revisions <path> [--json]         list revision history, newest first
