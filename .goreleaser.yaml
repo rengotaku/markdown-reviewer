@@ -13,6 +13,8 @@ builds:
     binary: markdown-review-server
     env:
       - CGO_ENABLED=0
+    ldflags:
+      - -X markdown-reviewer/internal/static.buildRevision={{ .FullCommit }}
     goos:
       - darwin
       - linux

@@ -9,3 +9,9 @@ import "net/http"
 func Handler() http.Handler {
 	return http.NotFoundHandler()
 }
+
+// Validate is a no-op in dev builds: Vite serves the frontend instead of an
+// embedded dist.
+func Validate() error {
+	return nil
+}
