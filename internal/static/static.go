@@ -1,9 +1,59 @@
 package static
 
 import (
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 )
+
+const buildStampPath = "build-stamp.json"
+
+// buildStamp is written by frontend/scripts/write-build-stamp.mjs as part of
+// the SPA build. It lets the server detect an embedded dist that was built
+// from a different git revision than the server binary.
+type buildStamp struct {
+	GitRevision string `json:"git_revision"`
+}
+
+func shortRevision(revision string) string {
+	if len(revision) > 7 {
+		return revision[:7]
+	}
+	return revision
+}
+
+// validateEmbeddedFS rejects an embedded SPA that was not built from the same
+// git revision as the server binary. serverRevision is injected at build time
+// by `make build` (and GoReleaser) via -ldflags. Without this, a stale
+// internal/static/dist silently serves an old Web UI after a direct
+// `go build ./cmd/server`.
+func validateEmbeddedFS(fsys fs.FS, serverRevision string) error {
+	if serverRevision == "" {
+		return fmt.Errorf("このサーバは buildRevision が注入されていない（`make build` を経由していない）。`make build` で作り直してください")
+	}
+	if _, err := fs.Stat(fsys, "index.html"); err != nil {
+		return fmt.Errorf("埋め込みフロントエンドに index.html がありません。`make build` で SPA をビルドしてからサーバをビルドしてください: %w", err)
+	}
+	data, err := fs.ReadFile(fsys, buildStampPath)
+	if err != nil {
+		return fmt.Errorf("埋め込みフロントエンドのビルド情報 (%s) がありません。古い dist を embed している可能性があるので `make build` で作り直してください: %w", buildStampPath, err)
+	}
+	var stamp buildStamp
+	if err := json.Unmarshal(data, &stamp); err != nil {
+		return fmt.Errorf("埋め込みフロントエンドのビルド情報 (%s) を読めません。`make build` で作り直してください: %w", buildStampPath, err)
+	}
+	if stamp.GitRevision == "" {
+		return fmt.Errorf("埋め込みフロントエンドのビルド情報 (%s) に git_revision がありません。`make build` で作り直してください", buildStampPath)
+	}
+	if stamp.GitRevision != serverRevision {
+		return fmt.Errorf(
+			"埋め込みフロントエンドが古い: フロントエンドは %s でビルドされたが、サーバは %s からビルドされている。`make build` で作り直してください",
+			shortRevision(stamp.GitRevision), shortRevision(serverRevision),
+		)
+	}
+	return nil
+}
 
 // SPA history routing: any path not present in fsys falls back to index.html
 // so client-side routes like /users/42 work on a hard refresh.

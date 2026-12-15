@@ -32,8 +32,11 @@ build-frontend:
 	@touch internal/static/dist/.gitkeep
 
 ## build: Build the monolithic binary (frontend + Go embed) and the mr CLI
+## buildRevision is injected via -ldflags; the server refuses to start if the
+## embedded SPA's build-stamp.json does not match it (stale dist guard).
 build: build-frontend build-mr
-	go build -o $(BIN_DIR)/$(BINARY_NAME) ./cmd/server
+	@REV=$$(git rev-parse HEAD) || { echo "git rev-parse HEAD failed" >&2; exit 1; }; \
+	go build -ldflags "-X markdown-reviewer/internal/static.buildRevision=$$REV" -o $(BIN_DIR)/$(BINARY_NAME) ./cmd/server
 
 ## build-mr: Build the mr CLI (review comments from the shell; no frontend dep)
 build-mr:

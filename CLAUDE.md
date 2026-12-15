@@ -89,5 +89,6 @@ mermaid（```` ```mermaid ```` フェンス）・表・タスクリスト・言�
 - API 仕様の SoT: `internal/handler/helpdoc/api.md`（`GET /api/help` で配信）
 - 設定: `internal/config/config.go`, `internal/server/server.go`
 - 動作確認は `make run`（要 `REVIEW_ROOTS` または `REVIEW_ROOT`）。CI は `make ci`。
+- サーババイナリは必ず `make build`（SPA ビルドを含む）で作る。`go build ./cmd/server` だけだと `internal/static/dist` の古い SPA を embed する。起動時に埋め込み SPA の `build-stamp.json` とビルド時の revision（`-ldflags` で注入）を照合し、不一致・スタンプ欠落・`make build` 経由でないビルドは起動を拒否する。
 - 複数ルート対応の env 形式: `REVIEW_ROOTS='[{"name":"works","path":"/abs/works"},{"name":"rooms","path":"/abs/rooms"}]'`。単一ルートのみ使う場合は引き続き `REVIEW_ROOT=<dir>` でよい（その場合 `name` は basename になる）。
 - リリース: `v*` タグ push で GoReleaser が Releases + homebrew-tap を更新（`.goreleaser.yaml` / `.github/workflows/release.yml`）。実行手順は `/release` スキル（`.claude/skills/release/SKILL.md`）に従うこと。
