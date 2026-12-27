@@ -29,6 +29,26 @@ describe("editHunks", () => {
     expect(rewrite[0].entries.map((e) => e.del?.text)).toEqual(["Bravo line two"]);
   });
 
+  it("does not pair a removed line with another comment's new line", () => {
+    const before = md("- Alpha one", "- Bravo");
+    const after = md("- Alpha two");
+    const texts = (h: ReturnType<typeof editHunks>) =>
+      h.map((x) => x.entries.map((e) => [e.del?.text, e.add?.text]));
+    expect(texts(editHunks(before, after, [{ old: [1, 1] }]))).toEqual([
+      [["- Alpha one", undefined]],
+    ]);
+    const other = texts(editHunks(before, after, [{ old: [2, 2], new: [1, 1] }]));
+    expect(other.flat(2)).toContain("- Bravo");
+    expect(other.flat(2)).not.toContain("- Alpha one");
+  });
+
+  it("counts two items apart when another comment's item is between them", () => {
+    const before = md("- item one", "- item two", "- item three");
+    const after = md("- item ONE", "- item TWO", "- item THREE");
+    const lines: [number, number][] = [[1, 1], [3, 3]];
+    expect(editHunks(before, after, lines.map((l) => ({ old: l, new: l })))).toHaveLength(2);
+  });
+
   it("tells adjacent list items apart", () => {
     const before = md("- first item text", "- second item text");
     const after = md("- first item TEXT", "- second item TEXT");
@@ -123,6 +143,35 @@ describe("placeHunks", () => {
   it("leaves out a change whose text was edited again", () => {
     expect(
       place(md("# T", "", "Alpha one"), md("# T", "", "Alpha two"), md("# T", "", "Alpha three"))
+    ).toEqual([]);
+  });
+
+  it("leaves out a change that could be either of two identical lines", () => {
+    expect(place(md("- y", "- x"), md("- x", "- x"), md("- x"))).toEqual([]);
+  });
+
+  it("still finds one of several identical lines by the lines around it", () => {
+    const [p] = place(
+      md("a", "", "- was", "", "b", "", "- x"),
+      md("a", "", "- x", "", "b", "", "- x"),
+      md("new", "", "a", "", "- x", "", "b", "", "- x")
+    );
+    expect(p.units.map((u) => u.index)).toEqual([2]);
+  });
+
+  it("leaves out a removal once the text on both sides is gone", () => {
+    expect(
+      place(
+        md("# A", "", "before", "", "Gone", "", "after", "", "# B"),
+        md("# A", "", "before", "", "after", "", "# B"),
+        md("# A", "", "other", "", "text", "", "# B")
+      )
+    ).toEqual([]);
+  });
+
+  it("does not show removed frontmatter in the body", () => {
+    expect(
+      place(md("---", "title: x", "tags: y", "---", "# T"), md("---", "tags: y", "---", "# T"))
     ).toEqual([]);
   });
 });

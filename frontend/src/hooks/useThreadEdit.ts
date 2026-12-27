@@ -29,13 +29,14 @@ interface Options {
   comments: ReadonlyArray<CommentJSON>;
   path: string | undefined;
   root: string | undefined;
-  /** The file as saved, AI hint removed. */
-  savedText: string;
+  /** The text as it is being edited, AI hint removed: positions worked out
+   *  from the saved file would be off once a block was moved. */
+  text: string;
 }
 
 /** Marks what the open thread's AI reply changed in the text (#453) and keeps
  *  track of which change is being looked at. */
-export function useThreadEdit({ editor, comment, comments, path, root, savedText }: Options) {
+export function useThreadEdit({ editor, comment, comments, path, root, text }: Options) {
   const reply = editReplyOf(comment);
   const commentId = comment?.id ?? null;
   const revId = reply?.rev_id ?? null;
@@ -59,14 +60,14 @@ export function useThreadEdit({ editor, comment, comments, path, root, savedText
   const editLinesKey = JSON.stringify(editLines ?? null);
   const edits = useMemo(() => {
     if (change?.kind !== "ok" || change.hunks === null) return null;
-    if (tooLargeToDiff(change.newText, savedText)) return null;
+    if (tooLargeToDiff(change.newText, text)) return null;
     const hunks = editHunks(
       change.oldText,
       change.newText,
       JSON.parse(editLinesKey) ?? undefined
     );
-    return placeHunks(hunks, change.newText, savedText);
-  }, [change, editLinesKey, savedText]);
+    return placeHunks(hunks, change.newText, text);
+  }, [change, editLinesKey, text]);
   const placed = edits?.places.length ?? 0;
 
   const [position, setPosition] = useState<{ key: string | null; index: number }>({

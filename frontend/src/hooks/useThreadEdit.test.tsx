@@ -56,14 +56,14 @@ const ASK_AND_NOTE = comment("c-002", {
 const LEGACY = comment("c-003", { rev_id: "r2" });
 const ALL = [WAIT, ASK_AND_NOTE, LEGACY];
 
-function Probe({ selected, savedText = AFTER }: { selected: CommentJSON | null; savedText?: string }) {
+function Probe({ selected, text = AFTER }: { selected: CommentJSON | null; text?: string }) {
   const { threadEdit } = useThreadEdit({
     editor,
     comment: selected,
     comments: ALL,
     path: "a.md",
     root: "r",
-    savedText,
+    text,
   });
   const reply = selected?.replies?.[0];
   return (
@@ -113,8 +113,18 @@ describe("useThreadEdit", () => {
     expect(screen.getByTestId("ai-edit-note")).toHaveTextContent("ほかのコメントの分も含みます");
   });
 
+  it("follows the paragraph when unsaved edits move it", async () => {
+    const moved = "# T\n\nask Bob first\n\nwait 30 minutes\n\nstays\n";
+    const { rerender } = render(<Probe selected={null} />);
+    editor.commands.setContent(
+      "<h1>T</h1><p>ask Bob first</p><p>wait 30 minutes</p><p>stays</p>"
+    );
+    rerender(<Probe selected={WAIT} text={moved} />);
+    await waitFor(() => expect(marked(".ai-edit-add")).toEqual(["wait 30 minutes"]));
+  });
+
   it("shows nothing, and says why, once the text was edited again", async () => {
-    render(<Probe selected={WAIT} savedText={AFTER.replace("30 minutes", "one hour")} />);
+    render(<Probe selected={WAIT} text={AFTER.replace("30 minutes", "one hour")} />);
     expect(await screen.findByTestId("ai-edit-note")).toHaveTextContent(
       "その後さらに変わったため、本文には表示できません"
     );

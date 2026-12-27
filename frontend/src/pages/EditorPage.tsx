@@ -1137,9 +1137,10 @@ export function EditorPage() {
   // #453: what the open thread's AI reply changed, shown in the text. Only
   // while the thread can be read; a new-comment draft hides it.
   const savedMarkdown = activeFile?.savedMarkdown ?? "";
-  const savedText = useMemo(() => stripHint(savedMarkdown), [savedMarkdown]);
+  const markdown = activeFile?.markdown ?? "";
+  const liveText = useMemo(() => stripHint(markdown), [markdown]);
   const hintLines =
-    savedMarkdown.slice(0, savedMarkdown.length - savedText.length).split("\n").length - 1;
+    savedMarkdown.slice(0, savedMarkdown.length - stripHint(savedMarkdown).length).split("\n").length - 1;
   const { threadEdit, reveal: revealEdit } = useThreadEdit({
     editor,
     comment:
@@ -1149,7 +1150,7 @@ export function EditorPage() {
     comments,
     path: activePath,
     root: activeFileRoot,
-    savedText,
+    text: liveText,
   });
 
   // Line numbers for the left gutter (#234). Computed from the file as saved

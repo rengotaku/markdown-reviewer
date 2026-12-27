@@ -20,6 +20,8 @@ interface Entry {
   /** The deleted line went on from a line above it that is still there, with
    *  no blank line between: the tail of a paragraph, not one of its own. */
   tail: boolean;
+  /** The deleted line was frontmatter, which the editor does not show. */
+  hidden: boolean;
 }
 
 /** One changed place: consecutive lines changed together. */
@@ -81,15 +83,15 @@ function toEntries(rows: DiffRow[], lineAfter: number): Entry[] {
   const entries: Entry[] = [];
   let next = 0;
   const flushAdds = (until: number) => {
-    while (next < until) entries.push({ del: null, add: adds[next++], at: 0, tail: false });
+    while (next < until) entries.push({ del: null, add: adds[next++], at: 0, tail: false, hidden: false });
   };
   matchLines(dels, adds).forEach((j, i) => {
     if (j === -1) {
-      entries.push({ del: dels[i], add: null, at: 0, tail: false });
+      entries.push({ del: dels[i], add: null, at: 0, tail: false, hidden: false });
       return;
     }
     flushAdds(j);
-    entries.push({ del: dels[i], add: adds[j], at: 0, tail: false });
+    entries.push({ del: dels[i], add: adds[j], at: 0, tail: false, hidden: false });
     next = j + 1;
   });
   flushAdds(adds.length);
@@ -101,6 +103,17 @@ function toEntries(rows: DiffRow[], lineAfter: number): Entry[] {
   return entries;
 }
 
+/** Whether another comment's line sits between two entries. */
+function isBetween(row: DiffRow, a: Entry | undefined, b: Entry): boolean {
+  if (!a) return false;
+  const inside = (line: number | null, from?: number | null, to?: number | null) =>
+    line !== null && from != null && to != null && from < line && line < to;
+  return (
+    inside(row.oldLine, a.del?.oldLine, b.del?.oldLine) ||
+    inside(row.newLine, a.add?.newLine, b.add?.newLine)
+  );
+}
+
 /** The changed places between two texts. With `editLines`, only those the
  *  reply recorded as its own; without (older replies), all of them. */
 export function editHunks(
@@ -108,14 +121,16 @@ export function editHunks(
   newText: string,
   editLines?: ReadonlyArray<EditLines>
 ): EditHunk[] {
-  const within = (side: "old" | "new", line: number | null | undefined) =>
-    line != null &&
-    (editLines ?? []).some((e) => {
+  const isOwn = (row: DiffRow) => {
+    if (!editLines?.length) return true;
+    const side = row.type === "del" ? "old" : "new";
+    const line = (row.oldLine ?? row.newLine) as number;
+    return editLines.some((e) => {
       const range = e[side];
       return range !== undefined && range[0] <= line && line <= range[1];
     });
-  const isOwn = (e: Entry) =>
-    !editLines?.length || within("old", e.del?.oldLine) || within("new", e.add?.newLine);
+  };
+  const frontmatterLines = splitPreamble(oldText).preamble.split("\n").length - 1;
 
   const rows = lineDiff(oldText, newText);
   const tails = new Set<number>();
@@ -137,17 +152,30 @@ export function editHunks(
     if (rows[i].type === "equal") continue;
     let end = i;
     while (end < rows.length && rows[end].type !== "equal") end++;
-    let own: Entry[] = [];
-    for (const entry of toEntries(rows.slice(i, end), rows[end]?.newLine ?? lastLine + 1)) {
-      entry.tail = entry.del?.oldLine != null && tails.has(entry.del.oldLine);
-      if (isOwn(entry)) {
-        own.push(entry);
-      } else {
-        push(own);
-        own = [];
+    const run = rows.slice(i, end);
+    const lineAfter = rows[end]?.newLine ?? lastLine + 1;
+    // Where each deleted line was, seen against everything that changed here.
+    const deletedAt = new Map(
+      toEntries(run, lineAfter).map((e) => [e.del?.oldLine ?? null, e.at] as const)
+    );
+    // Lines are paired up among the reply's own only: another comment's new
+    // line may well resemble the one this reply removed.
+    const foreign = run.filter((r) => !isOwn(r) && !isBlank(r.text));
+    let group: Entry[] = [];
+    for (const entry of toEntries(run.filter(isOwn), lineAfter)) {
+      const { del, add } = entry;
+      if (del?.oldLine != null) {
+        if (!add) entry.at = deletedAt.get(del.oldLine) ?? entry.at;
+        entry.tail = tails.has(del.oldLine);
+        entry.hidden = del.oldLine <= frontmatterLines;
       }
+      if (foreign.some((r) => isBetween(r, group[group.length - 1], entry))) {
+        push(group);
+        group = [];
+      }
+      group.push(entry);
     }
-    push(own);
+    push(group);
     i = end;
   }
   return hunks;
@@ -175,14 +203,44 @@ export interface PlacedEdits {
   groupSizes: number[];
 }
 
-/** version line (1-based) -> line of `current`, for the lines still there. */
+/** version line (1-based) -> line of `current`, for the lines still there. A
+ *  line whose text occurs more than once could be any of them, so it counts
+ *  only when the lines around it are the same too. */
 function lineMap(version: string, current: string): (line: number) => number | null {
   if (version === current) return (line) => line;
+  const a = version.split("\n");
+  const b = current.split("\n");
+  const [inA, inB] = [countLines(a), countLines(b)];
   const map = new Map<number, number>();
   for (const r of lineDiff(version, current)) {
-    if (r.type === "equal") map.set(r.oldLine as number, r.newLine as number);
+    if (r.type !== "equal") continue;
+    const [from, to] = [r.oldLine as number, r.newLine as number];
+    const sameContext =
+      inA.get(r.text) === inB.get(r.text) &&
+      neighbour(a, from, -1) === neighbour(b, to, -1) &&
+      neighbour(a, from, 1) === neighbour(b, to, 1);
+    if (sameContext) map.set(from, to);
   }
+  // A line that occurs once in both is found even where its block was moved,
+  // which the diff reports as removed and added.
+  a.forEach((text, i) => {
+    if (inA.get(text) === 1 && inB.get(text) === 1) map.set(i + 1, b.indexOf(text) + 1);
+  });
   return (line) => map.get(line) ?? null;
+}
+
+function countLines(lines: string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const l of lines) counts.set(l, (counts.get(l) ?? 0) + 1);
+  return counts;
+}
+
+/** The text of the nearest non-blank line above / below; null at the ends. */
+function neighbour(lines: string[], line: number, step: 1 | -1): string | null {
+  for (let i = line - 1 + step; i >= 0 && i < lines.length; i += step) {
+    if (!isBlank(lines[i])) return lines[i];
+  }
+  return null;
 }
 
 const LIST_LINE = /^\s*([-*+]|\d+[.)])\s/;
@@ -196,7 +254,7 @@ function rowType(line: string): string | null {
 }
 
 /**
- * Finds each hunk in `current` (the file as saved, AI hint removed).
+ * Finds each hunk in `current` (the text being edited, AI hint removed).
  * `version` is the revision the hunks were computed against.
  */
 export function placeHunks(
@@ -215,11 +273,11 @@ export function placeHunks(
     const owner = line === null ? -1 : (owners[line - 1 - offset] ?? -1);
     return owner === -1 ? null : owner;
   };
-  /** The nearest unit from `line` on, walking by `step`. */
-  const nearestUnit = (line: number, step: 1 | -1): number | null => {
+  /** The unit of the first non-blank line from `line` on, walking by `step`;
+   *  null when that very line is gone — a farther one would be a guess. */
+  const adjacentUnit = (line: number, step: 1 | -1): number | null => {
     for (let l = line; l >= 1 && l <= versionLines.length; l += step) {
-      const unit = unitAt(l);
-      if (unit !== null) return unit;
+      if (!isBlank(versionLines[l - 1])) return unitAt(l);
     }
     return null;
   };
@@ -227,8 +285,8 @@ export function placeHunks(
   /** Where a line that was not rewritten into another goes. `inside` when the
    *  block it was part of is still there. */
   const deletedAt = (entry: Entry): { anchor: Anchor; inside: boolean } | null => {
-    const next = nearestUnit(entry.at, 1);
-    const prev = nearestUnit(entry.at - 1, -1);
+    const next = adjacentUnit(entry.at, 1);
+    const prev = adjacentUnit(entry.at - 1, -1);
     const type = rowType(entry.del?.text ?? "");
     const lastLineOfParagraph =
       type === null && entry.tail && prev !== null && ranges[prev].type === "paragraph_open";
@@ -261,7 +319,8 @@ export function placeHunks(
     };
     let lost = false;
     for (const entry of hunk.entries) {
-      const del = entry.del && !isBlank(entry.del.text) ? entry.del.text : null;
+      const shown = entry.del && !entry.hidden && !isBlank(entry.del.text);
+      const del = shown ? (entry.del?.text ?? null) : null;
       if (entry.add && !isBlank(entry.add.text)) {
         const unit = unitAt(entry.add.newLine as number);
         // Edited again since: the text this reply wrote is no longer there.
