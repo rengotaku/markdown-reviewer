@@ -36,6 +36,10 @@ func TestPtyWrapHelperProcess(t *testing.T) {
 		n, err := os.Stdin.Read(buf)
 		if n == 1 {
 			received = append(received, buf[0])
+			// Written per byte so the test can wait for what has arrived.
+			if writeErr := os.WriteFile(os.Getenv("MR_HELPER_RESULT"), received, 0600); writeErr != nil {
+				os.Exit(6)
+			}
 			if buf[0] == '\r' {
 				break
 			}
@@ -43,9 +47,6 @@ func TestPtyWrapHelperProcess(t *testing.T) {
 		if err != nil {
 			break
 		}
-	}
-	if err := os.WriteFile(os.Getenv("MR_HELPER_RESULT"), received, 0600); err != nil {
-		os.Exit(6)
 	}
 	os.Exit(0)
 }
@@ -83,6 +84,12 @@ func TestRunClaudeWiresPtyAndSocket(t *testing.T) {
 
 	_, err = outerMaster.Write([]byte("typed:"))
 	require.NoError(t, err)
+	// Typing and the socket are relayed separately, with no order between
+	// them: let the typed part arrive before sending the rest.
+	require.Eventually(t, func() bool {
+		raw, readErr := os.ReadFile(resultFile)
+		return readErr == nil && string(raw) == "typed:"
+	}, 5*time.Second, 20*time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

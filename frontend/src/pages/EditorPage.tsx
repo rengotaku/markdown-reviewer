@@ -2522,6 +2522,15 @@ export function EditorPage() {
       const rootPath = roots.find((r) => r.name === activeFile.root)?.path ?? "";
       const base = rootPath.replace(/\/+$/, "");
       const abs = base ? `${base}/${activeFile.path}` : activeFile.path;
+      // A pasted line break submits the command early, so copying is no safer
+      // than sending: refuse both.
+      if (/\p{Cc}/u.test(abs)) {
+        notify(
+          "ファイル名かフォルダ名に改行などの制御文字があるため送信できません。名前を変えてください",
+          "error"
+        );
+        return;
+      }
       const cmd = `mr comments '${abs.replaceAll("'", "'\"'\"'")}'`;
       // Copying this command is the handoff to the AI, so it is also the version
       // boundary (#280). Get the buffer on disk first, then snapshot it: the

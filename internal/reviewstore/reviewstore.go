@@ -417,6 +417,48 @@ func PurgeRoot(root string) error {
 	return nil
 }
 
+// slotFile records, inside a purgeable root's directory, which file its comments
+// belong to. Entry directories end in .md, so the name cannot collide with one.
+const slotFile = ".slot"
+
+// SlotFile returns the absolute path recorded by RecordSlotFile, or "" when none
+// is recorded.
+func SlotFile(root string) (string, error) {
+	path, err := slotFilePath(root)
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("reviewstore: read slot file: %w", err)
+	}
+	return string(data), nil
+}
+
+// RecordSlotFile remembers that root's comments belong to the file at absPath,
+// so they survive a server restart. PurgeRoot removes the record too.
+func RecordSlotFile(root, absPath string) error {
+	path, err := slotFilePath(root)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(path, []byte(absPath))
+}
+
+func slotFilePath(root string) (string, error) {
+	if err := validateSegment(root); err != nil {
+		return "", err
+	}
+	base, err := baseDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, root, slotFile), nil
+}
+
 // RecordAppWrite remembers that this app just wrote `content` through the
 // write path, keyed by its hint-stripped short sha (#280).
 //

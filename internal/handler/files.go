@@ -614,6 +614,13 @@ func atomicWrite(target string, data []byte) error {
 		}
 	}()
 
+	// CreateTemp makes the file 0600; keep the mode the target already has.
+	if info, err := os.Stat(target); err == nil {
+		if err := tmp.Chmod(info.Mode().Perm()); err != nil {
+			_ = tmp.Close()
+			return fmt.Errorf("chmod temp: %w", err)
+		}
+	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("write temp: %w", err)

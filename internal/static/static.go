@@ -55,11 +55,20 @@ func validateEmbeddedFS(fsys fs.FS, serverRevision string) error {
 	return nil
 }
 
+// contentSecurityPolicy limits the page to its own scripts and API, so markup
+// that slips into the document cannot run code. Inline styles stay allowed:
+// MUI, KaTeX and mermaid all set them.
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
 // SPA history routing: any path not present in fsys falls back to index.html
 // so client-side routes like /users/42 work on a hard refresh.
 func handlerForFS(fsys fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(fsys))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		w.Header().Set("X-Frame-Options", "DENY")
 		cleaned := r.URL.Path
 		if len(cleaned) > 0 && cleaned[0] == '/' {
 			cleaned = cleaned[1:]

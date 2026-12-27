@@ -127,6 +127,10 @@ func (c Comment) IsAI() bool { return c.AI || c.Author == AIAuthor }
 type Review struct {
 	Comments []Comment `json:"comments"`
 	Version  int       `json:"version"`
+	// LastCommentNo is the highest c-NNN number ever assigned, so deleting the
+	// newest comment does not free its id for the next one. ReadReview raises it
+	// to the highest number present, which also covers files written without it.
+	LastCommentNo int `json:"last_comment_no,omitempty"`
 }
 
 // ReadReview loads review.json. A missing file (not ingested, or freshly
@@ -151,6 +155,7 @@ func ReadReview(root, relPath string) (Review, error) {
 	if r.Comments == nil {
 		r.Comments = []Comment{}
 	}
+	r.LastCommentNo = max(r.LastCommentNo, highestCommentNo(r.Comments))
 	return r, nil
 }
 
@@ -190,7 +195,8 @@ func AddComment(root, relPath string, c Comment) (Comment, error) {
 		return Comment{}, err
 	}
 	if c.ID == "" {
-		c.ID = nextCommentID(r.Comments)
+		r.LastCommentNo++
+		c.ID = fmt.Sprintf("c-%03d", r.LastCommentNo)
 	}
 	if c.Status == "" {
 		c.Status = StatusOpen
@@ -344,20 +350,19 @@ func mutateComment(root, relPath, id string, fn func(*Comment) error) (Comment, 
 	return Comment{}, ErrCommentNotFound
 }
 
-// nextCommentID returns c-NNN one past the highest numeric suffix present, so
-// ids stay unique and stable even after deletions.
-func nextCommentID(comments []Comment) string {
-	max := 0
+// highestCommentNo returns the highest numeric suffix among the c-NNN ids, or 0.
+func highestCommentNo(comments []Comment) int {
+	highest := 0
 	for _, c := range comments {
 		s := strings.TrimPrefix(c.ID, "c-")
 		if s == c.ID {
 			continue
 		}
-		if n, err := strconv.Atoi(s); err == nil && n > max {
-			max = n
+		if n, err := strconv.Atoi(s); err == nil && n > highest {
+			highest = n
 		}
 	}
-	return fmt.Sprintf("c-%03d", max+1)
+	return highest
 }
 
 // ResolveAnchor finds the 1-indexed line range of an anchor in the canonical
