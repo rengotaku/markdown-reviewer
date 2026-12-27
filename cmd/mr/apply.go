@@ -27,9 +27,13 @@ type applyInput struct {
 // New is a pointer so a missing or null "new" is rejected instead of being
 // read as "" and silently deleting the matched text; an explicit "" still
 // deletes.
+//
+// For names the comments the edit answers, so each reply can show its own
+// changes only (#453); see validateEditTargets for when it may be left out.
 type applyEdit struct {
-	New *string `json:"new"`
-	Old string  `json:"old"`
+	New *string  `json:"new"`
+	Old string   `json:"old"`
+	For []string `json:"for"`
 }
 
 type applyReply struct {
@@ -78,11 +82,14 @@ func cmdApply(args []string) error {
 		author = "ai"
 	}
 
-	updated, err := applyEdits(string(raw), in.Edits)
+	updated, spans, err := applyEdits(string(raw), in.Edits)
 	if err != nil {
 		return err
 	}
 	if err := validateReplyTargets(root, rel, in.Replies); err != nil {
+		return err
+	}
+	if err := validateEditTargets(in.Edits, in.Replies); err != nil {
 		return err
 	}
 
@@ -97,7 +104,14 @@ func cmdApply(args []string) error {
 
 	date := time.Now().Format("2006-01-02")
 	for _, r := range in.Replies {
-		if _, err := reviewstore.AddReply(root, rel, r.ID, reviewstore.Reply{Author: author, AI: true, Date: date, Body: r.Body, RevID: revID}); err != nil {
+		reply := reviewstore.Reply{Author: author, AI: true, Date: date, Body: r.Body}
+		// A reply none of the edits answer did not change the body, even if
+		// another reply of the same call did.
+		if lines := editLinesFor(r.ID, updated, in.Edits, spans); revID != "" && len(lines) > 0 {
+			reply.RevID = revID
+			reply.EditLines = lines
+		}
+		if _, err := reviewstore.AddReply(root, rel, r.ID, reply); err != nil {
 			return fmt.Errorf("本文は反映済みですが、%s への返信で失敗しました: %w", r.ID, err)
 		}
 	}
@@ -143,27 +157,31 @@ func readApplyInput(src string) (applyInput, error) {
 
 // applyEdits replaces each edit's Old with New in order. Old must occur
 // exactly once in the content as it stands at that step; zero or several
-// matches abort the whole apply.
-func applyEdits(content string, edits []applyEdit) (string, error) {
+// matches abort the whole apply. The returned spans say where each edit's
+// replacement ended up in the final content, index for index.
+func applyEdits(content string, edits []applyEdit) (string, []span, error) {
+	spans := make([]span, 0, len(edits))
 	for i, e := range edits {
 		if e.Old == "" {
-			return "", fmt.Errorf("edits[%d]: old が空です", i)
+			return "", nil, fmt.Errorf("edits[%d]: old が空です", i)
 		}
 		if e.New == nil {
-			return "", fmt.Errorf("edits[%d]: new がありません。削除するなら \"\" を指定してください（何も書き込んでいません）", i)
+			return "", nil, fmt.Errorf("edits[%d]: new がありません。削除するなら \"\" を指定してください（何も書き込んでいません）", i)
 		}
 		at := strings.Index(content, e.Old)
 		if at < 0 {
-			return "", fmt.Errorf("edits[%d]: old が本文に見つかりません（何も書き込んでいません）", i)
+			return "", nil, fmt.Errorf("edits[%d]: old が本文に見つかりません（何も書き込んでいません）", i)
 		}
 		// Search again from the next byte, not past the match, so overlapping
 		// occurrences ("aaa" in "aaaaa") count as ambiguous too.
 		if strings.Contains(content[at+1:], e.Old) {
-			return "", fmt.Errorf("edits[%d]: old が本文に 2 回以上現れます。前後を含めて一意にしてください（何も書き込んでいません）", i)
+			return "", nil, fmt.Errorf("edits[%d]: old が本文に 2 回以上現れます。前後を含めて一意にしてください（何も書き込んでいません）", i)
 		}
+		shiftSpans(spans, at, len(e.Old), len(*e.New))
+		spans = append(spans, span{at, at + len(*e.New)})
 		content = content[:at] + *e.New + content[at+len(e.Old):]
 	}
-	return content, nil
+	return content, spans, nil
 }
 
 // validateReplyTargets checks every reply id exists and is still open, so a
