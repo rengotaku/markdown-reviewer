@@ -82,7 +82,7 @@ func cmdApply(args []string) error {
 		author = "ai"
 	}
 
-	updated, spans, err := applyEdits(string(raw), in.Edits)
+	updated, placed, err := applyEdits(string(raw), in.Edits)
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func cmdApply(args []string) error {
 		reply := reviewstore.Reply{Author: author, AI: true, Date: date, Body: r.Body}
 		// A reply none of the edits answer did not change the body, even if
 		// another reply of the same call did.
-		if lines := editLinesFor(r.ID, updated, in.Edits, spans); revID != "" && len(lines) > 0 {
+		if lines := editLinesFor(r.ID, string(raw), updated, in.Edits, placed); revID != "" && len(lines) > 0 {
 			reply.RevID = revID
 			reply.EditLines = lines
 		}
@@ -157,10 +157,10 @@ func readApplyInput(src string) (applyInput, error) {
 
 // applyEdits replaces each edit's Old with New in order. Old must occur
 // exactly once in the content as it stands at that step; zero or several
-// matches abort the whole apply. The returned spans say where each edit's
-// replacement ended up in the final content, index for index.
-func applyEdits(content string, edits []applyEdit) (string, []span, error) {
-	spans := make([]span, 0, len(edits))
+// matches abort the whole apply. The second result says what each edit
+// replaced at its own step, index for index (see editSpans).
+func applyEdits(content string, edits []applyEdit) (string, []placedEdit, error) {
+	placed := make([]placedEdit, 0, len(edits))
 	for i, e := range edits {
 		if e.Old == "" {
 			return "", nil, fmt.Errorf("edits[%d]: old が空です", i)
@@ -177,11 +177,10 @@ func applyEdits(content string, edits []applyEdit) (string, []span, error) {
 		if strings.Contains(content[at+1:], e.Old) {
 			return "", nil, fmt.Errorf("edits[%d]: old が本文に 2 回以上現れます。前後を含めて一意にしてください（何も書き込んでいません）", i)
 		}
-		shiftSpans(spans, at, len(e.Old), len(*e.New))
-		spans = append(spans, span{at, at + len(*e.New)})
+		placed = append(placed, placeEdit(at, e.Old, *e.New))
 		content = content[:at] + *e.New + content[at+len(e.Old):]
 	}
-	return content, spans, nil
+	return content, placed, nil
 }
 
 // validateReplyTargets checks every reply id exists and is still open, so a

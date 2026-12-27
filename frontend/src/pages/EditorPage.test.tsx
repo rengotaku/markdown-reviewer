@@ -14,6 +14,7 @@ import { useConfirm } from "@/hooks/useConfirm";
 import { useEditorInstance } from "@/hooks/useEditorInstance";
 import { useEditorPrefs } from "@/hooks/useEditorPrefs";
 import { CommentHighlight } from "@/components/tiptap/extensions/CommentHighlight";
+import { AiEditMarks } from "@/components/tiptap/extensions/AiEditMarks";
 import { DiffGutter } from "@/components/tiptap/extensions/DiffGutter";
 import { LineNumberGutter } from "@/components/tiptap/extensions/LineNumberGutter";
 import type { CommentJSON } from "@/api";
@@ -1688,6 +1689,7 @@ describe("EditorPage selection menu (#233)", () => {
         StarterKit.configure({ link: false }),
         CommentHighlight,
         DiffGutter,
+        AiEditMarks,
         LineNumberGutter,
       ],
       content: html,
@@ -1995,6 +1997,7 @@ describe("EditorPage comment highlight & rail selection (#304)", () => {
         StarterKit.configure({ link: false }),
         CommentHighlight,
         DiffGutter,
+        AiEditMarks,
         LineNumberGutter,
       ],
       content: html,
@@ -2517,6 +2520,7 @@ describe("EditorPage jump to comment (#167)", () => {
         StarterKit.configure({ link: false }),
         CommentHighlight,
         DiffGutter,
+        AiEditMarks,
         LineNumberGutter,
       ],
       content: html,

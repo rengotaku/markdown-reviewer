@@ -194,7 +194,7 @@ status / body を更新する。ボディは `{ "status": "resolved" }`（`open`
 
 ## POST /api/replies/*path?id=<id>
 
-コメントにスレッド返信を追加する。ボディ: `{ body, author?, ai?, date? }`。`ai` の扱いは `POST /api/comments` と同じ。返信にもサーバが `ts` を入れる。`mr apply` が本文を直したときは、同じ呼び出しで書いた返信に、その修正が作った版の id を `rev_id` に、その返信の分の変更が版の本文（hint を除く）の何行目かを `edit_lines`（`[[最初の行, 最後の行], ...]`。1 始まり。削除は、消えた場所に来た行）に入れる。対応する修正が無い返信には、どちらも無い。`edit_lines` が無い古い返信は、版の変更のどれが自分の分か分からない。
+コメントにスレッド返信を追加する。ボディ: `{ body, author?, ai?, date? }`。`ai` の扱いは `POST /api/comments` と同じ。返信にもサーバが `ts` を入れる。`mr apply` が本文を直したときは、同じ呼び出しで書いた返信に、その修正が作った版の id を `rev_id` に入れ、その返信の分の変更が何行目かを `edit_lines` に入れる。`edit_lines` は `[{"old": [最初の行, 最後の行], "new": [最初の行, 最後の行]}, ...]` で、`old` は直す前の本文、`new` は `rev_id` の版の本文の行（どちらも hint を除いた本文で 1 始まり）。消しただけなら `new` が、足しただけなら `old` が無い。対応する修正が無い返信には、どちらも無い。`edit_lines` が無い古い返信は、版の変更のどれが自分の分か分からない。
 resolved なコメントには追加できない（409。先に `?status=open` で reopen する）。
 
 ## GET /api/review/*path

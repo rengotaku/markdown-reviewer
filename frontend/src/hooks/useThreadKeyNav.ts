@@ -11,6 +11,24 @@ function isEditableTarget(el: EventTarget | null): boolean {
   );
 }
 
+/** Runs `onKey` for plain letter keys: not in inputs, the editor or dialogs,
+ *  and not with modifier keys. */
+function usePlainKey(onKey: (e: KeyboardEvent) => void) {
+  const latest = useRef(onKey);
+  useEffect(() => {
+    latest.current = onKey;
+  });
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (isEditableTarget(e.target)) return;
+      latest.current(e);
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+}
+
 /** The id J (next) or K (previous) moves to; null when the list is empty.
  *  With nothing selected (or the selection not in the list) J picks the first
  *  and K the last. Stops at the ends. */
@@ -32,22 +50,26 @@ export function useThreadKeyNav(
   selectedId: string | null,
   onSelect: (id: string) => void
 ) {
-  const latest = useRef({ ids, selectedId, onSelect });
-  useEffect(() => {
-    latest.current = { ids, selectedId, onSelect };
+  usePlainKey((e) => {
+    const dir = e.key === "j" ? 1 : e.key === "k" ? -1 : 0;
+    if (dir === 0) return;
+    const next = neighbourId(ids, selectedId, dir);
+    if (next === null || next === selectedId) return;
+    e.preventDefault();
+    onSelect(next);
   });
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      const dir = e.key === "j" ? 1 : e.key === "k" ? -1 : 0;
-      if (dir === 0 || isEditableTarget(e.target)) return;
-      const cur = latest.current;
-      const next = neighbourId(cur.ids, cur.selectedId, dir);
-      if (next === null || next === cur.selectedId) return;
-      e.preventDefault();
-      cur.onSelect(next);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+}
+
+/** E resolves the open thread, R moves to its reply field (#453). A held-down
+ *  E must not go on to resolve the threads that open after it. */
+export function useThreadActionKeys(
+  enabled: boolean,
+  { onResolve, onReply }: { onResolve: () => void; onReply: () => void }
+) {
+  usePlainKey((e) => {
+    if (!enabled || e.repeat || (e.key !== "e" && e.key !== "r")) return;
+    e.preventDefault();
+    if (e.key === "e") onResolve();
+    else onReply();
+  });
 }

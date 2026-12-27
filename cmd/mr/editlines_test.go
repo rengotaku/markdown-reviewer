@@ -1,7 +1,7 @@
 package main
 
 import (
-	"slices"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -50,11 +50,12 @@ func TestApply_RecordsEditLinesPerReply(t *testing.T) {
 	}
 	// Title, blank, Alpha 1, blank, Alpha 2, blank, Bravo 1, Bravo 2.
 	bravo, alpha := lastReplyOf(t, rel, "c-001"), lastReplyOf(t, rel, "c-003")
-	if want := [][2]int{{7, 8}}; !slices.Equal(bravo.EditLines, want) {
-		t.Errorf("c-001 edit_lines = %v, want %v (shifted by the later edit above it)", bravo.EditLines, want)
+	// Bravo's new lines are shifted by the later edit above it.
+	if got, want := linesString(bravo.EditLines), "5-5>7-8"; got != want {
+		t.Errorf("c-001 edit_lines = %s, want %s", got, want)
 	}
-	if want := [][2]int{{3, 5}}; !slices.Equal(alpha.EditLines, want) {
-		t.Errorf("c-003 edit_lines = %v, want %v", alpha.EditLines, want)
+	if got, want := linesString(alpha.EditLines), "3-3>3-5"; got != want {
+		t.Errorf("c-003 edit_lines = %s, want %s", got, want)
 	}
 	if bravo.RevID == "" || bravo.RevID != alpha.RevID {
 		t.Errorf("rev ids = %q, %q, want the same revision", bravo.RevID, alpha.RevID)
@@ -70,8 +71,8 @@ func TestApply_ReplyWithoutItsOwnEditHasNoRevision(t *testing.T) {
 	if _, err := captureStdout(t, func() error { return cmdApply([]string{abs, in}) }); err != nil {
 		t.Fatal(err)
 	}
-	if got := lastReplyOf(t, rel, "c-001"); !slices.Equal(got.EditLines, [][2]int{{3, 3}}) {
-		t.Errorf("deletion edit_lines = %v, want the line it was on", got.EditLines)
+	if got := linesString(lastReplyOf(t, rel, "c-001").EditLines); got != "3-4>" {
+		t.Errorf("deletion edit_lines = %s, want the removed lines only", got)
 	}
 	if got := lastReplyOf(t, rel, "c-003"); got.RevID != "" || got.EditLines != nil {
 		t.Errorf("answer-only reply = %+v, want no revision", got)
@@ -98,20 +99,48 @@ func TestApply_RejectsUnclearEditTarget(t *testing.T) {
 	}
 }
 
-func TestEditLinesFor_CountsFromBelowTheHint(t *testing.T) {
-	updated := "<!-- markdown-reviewer\nhint\n-->\n\n# T\n\nnew\n"
-	at := strings.Index(updated, "new")
-	x := "new"
-	got := editLinesFor("c-001", updated, []applyEdit{{Old: "old", New: &x}}, []span{{at, at + 3}})
-	if want := [][2]int{{3, 3}}; !slices.Equal(got, want) {
-		t.Errorf("lines = %v, want %v", got, want)
+// linesString renders edit lines as "old>new", e.g. "3-4>3-3 9-9>".
+func linesString(lines []reviewstore.EditLines) string {
+	one := func(r *[2]int) string {
+		if r == nil {
+			return ""
+		}
+		return fmt.Sprintf("%d-%d", r[0], r[1])
 	}
+	parts := make([]string, 0, len(lines))
+	for _, l := range lines {
+		parts = append(parts, one(l.Old)+">"+one(l.New))
+	}
+	return strings.Join(parts, " ")
 }
 
-func TestShiftSpans(t *testing.T) {
-	spans := []span{{0, 3}, {10, 12}, {4, 8}}
-	shiftSpans(spans, 5, 2, 6) // [5,7) becomes 6 bytes long
-	if want := []span{{0, 3}, {14, 16}, {4, 12}}; !slices.Equal(spans, want) {
-		t.Errorf("spans = %v, want %v", spans, want)
+func TestEditLinesFor(t *testing.T) {
+	const hint = "<!-- markdown-reviewer\nhint\n-->\n\n"
+	type edit struct{ old, new string }
+	for name, tc := range map[string]struct {
+		content string
+		want    string
+		edits   []edit
+	}{
+		"counts from below the hint":        {hint + "# T\n\nold\n", "3-3>3-3", []edit{{"old", "new"}}},
+		"quoted context is not a change":    {"a\n\nb\n\nc\n", "3-3>3-3", []edit{{"a\n\nb\n\nc", "a\n\nB\n\nc"}}},
+		"an edit above shifts the new side": {"a\nb\n", ">2-3 2-2>4-4", []edit{{"b", "B"}, {"a\n", "a\nx\ny\n"}}},
+		"an edit above keeps the old side":  {"a\nb\n", "1-1> 2-2>1-1", []edit{{"a\n", ""}, {"b", "B"}}},
+		"rewriting an earlier edit's text":  {"a\nb\n", "2-2>2-2 2-2>2-2", []edit{{"b", "xyz"}, {"y", "Y"}}},
+		"a no-op yields nothing":            {"a\n", "", []edit{{"a", "a"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			edits := make([]applyEdit, len(tc.edits))
+			for i, e := range tc.edits {
+				edits[i] = applyEdit{Old: e.old, New: &e.new}
+			}
+			updated, placed, err := applyEdits(tc.content, edits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := linesString(editLinesFor("c-001", tc.content, updated, edits, placed)); got != tc.want {
+				t.Errorf("lines = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

@@ -68,6 +68,14 @@ type Anchor struct {
 // flag existed (#441). Data stored that way still counts as AI.
 const AIAuthor = "ai"
 
+// EditLines is one edit's lines (1-based, inclusive): Old in the body before
+// the revision, New in the revision's own. New is nil when the text was
+// removed, Old when it was only added.
+type EditLines struct {
+	Old *[2]int `json:"old,omitempty"`
+	New *[2]int `json:"new,omitempty"`
+}
+
 // Reply is one threaded response under a comment.
 type Reply struct {
 	Author string `json:"author,omitempty"`
@@ -80,11 +88,11 @@ type Reply struct {
 	// call as this reply, i.e. the body edit that came with it. Empty when the
 	// reply was written without a body edit.
 	RevID string `json:"rev_id,omitempty"`
-	// EditLines are the lines of RevID's body (1-based, inclusive) that this
-	// reply's own edits produced (#453): one `mr apply` answers several
-	// comments with a single revision. A deletion points at the line now
-	// sitting where the text was. Empty on replies written before it existed.
-	EditLines [][2]int `json:"edit_lines,omitempty"`
+	// EditLines are the lines this reply's own edits changed (#453): one
+	// `mr apply` answers several comments with a single revision, so RevID
+	// alone does not say which change is whose. Empty on replies written
+	// before it existed.
+	EditLines []EditLines `json:"edit_lines,omitempty"`
 	// AI marks a reply written by an AI agent, independent of the display
 	// name in Author (#441).
 	AI bool `json:"ai,omitempty"`

@@ -1,4 +1,5 @@
 import type { CommentJSON } from "@/api";
+import { editReplyOf } from "./editReply";
 
 /** The text/section a comment was originally anchored to, from its stored
  *  anchor(s). Used to show what an orphaned comment pointed at, even after the
@@ -19,7 +20,11 @@ export function contextLabel(c: CommentJSON): string | null {
   if (c.scope === "global") return null;
   if (c.orphan) {
     const orig = originalTarget(c);
-    return orig ? `${orig}（現在の本文には見つかりません）` : "位置不明 (orphan)";
+    if (!orig) return "位置不明 (orphan)";
+    // #453: the AI's own edit is why the text is gone.
+    const lines = editReplyOf(c)?.edit_lines;
+    if (!lines?.length) return `${orig}（現在の本文には見つかりません）`;
+    return `${orig}（${lines.every((l) => !l.new) ? "削除済み" : "変更済み"}）`;
   }
   // cross_section is about *which sections* a comment spans, so it keeps the
   // heading list even though buildCommentJSON now resolves a context for it

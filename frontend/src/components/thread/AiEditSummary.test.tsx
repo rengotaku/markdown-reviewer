@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { EditLines } from "@/api/comments";
 import { clearRevisionChangeCache } from "@/utils/revisionChange";
 
 vi.mock("@/api", () => ({ listRevisions: vi.fn(), getRevision: vi.fn() }));
@@ -33,6 +34,21 @@ describe("AiEditSummary", () => {
     fireEvent.click(screen.getByTestId("ai-edit-diff-button"));
     expect(await screen.findByTestId("diff-view")).toBeInTheDocument();
     expect(document.querySelectorAll('[data-diff-type="add"]').length).toBe(2);
+  });
+
+  it("counts only the reply's own changes, and says the diff holds more", async () => {
+    vi.mocked(listRevisions)
+      .mockReset()
+      .mockResolvedValue({ path: "a.md", root: "r", revisions: [meta("r2"), meta("r1")] });
+    const editLines = [{ old: [2, 2], new: [2, 2] }] satisfies EditLines[];
+    render(<AiEditSummary revId="r2" filePath="a.md" root="r" editLines={editLines} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("ai-edit-label")).toHaveTextContent("本文を 1 か所変更")
+    );
+    fireEvent.click(screen.getByTestId("ai-edit-diff-button"));
+    expect(await screen.findByTestId("ai-edit-diff-dialog")).toHaveTextContent(
+      "ほかのコメントの分も含む"
+    );
   });
 
   it("disables the button when the previous revision is gone", async () => {
