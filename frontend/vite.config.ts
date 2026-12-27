@@ -12,7 +12,9 @@ export default defineConfig({
   },
   server: {
     port: 5174,
-    proxy: { "/api": "http://localhost:8080" },
+    // Keep the page's Host header: the API answers only requests whose Origin
+    // matches it, and the string shorthand would rewrite it to the target.
+    proxy: { "/api": { target: "http://localhost:8080", changeOrigin: false } },
   },
   build: {
     outDir: "../internal/static/dist",

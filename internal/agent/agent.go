@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // Session is a live session normalized by an adapter. Instance identifies the
@@ -103,6 +104,13 @@ func canonical(path string) string {
 func contains(dir, path string) bool {
 	rel, err := filepath.Rel(canonical(dir), canonical(path))
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// hasControlChar reports whether path holds a character a terminal acts on
+// instead of showing. A CR in the typed command would submit it early and turn
+// the rest of the file name into separate input; quoting does not prevent that.
+func hasControlChar(path string) bool {
+	return strings.ContainsFunc(path, unicode.IsControl)
 }
 
 func ReviewCommand(path string) string {
@@ -218,6 +226,10 @@ func (s *Service) Send(ctx context.Context, path string) (result Result) {
 		slog.Info("agent: send", append(attrs, timed.attrs()...)...)
 	}()
 	result = Result{Command: ReviewCommand(path), Reason: "no_session"}
+	if hasControlChar(path) {
+		result.Reason = "unsafe_path"
+		return result
+	}
 	if !s.sending.TryLock() {
 		result.Reason = "busy"
 		return result

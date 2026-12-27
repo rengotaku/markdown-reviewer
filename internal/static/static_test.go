@@ -100,3 +100,20 @@ func TestHandler_FallsBackToIndexForDeepNestedPath(t *testing.T) {
 		t.Errorf("GET /a/b/c/d body = %q, want to contain 'SPA Root' (fallback)", string(body))
 	}
 }
+
+func TestHandler_SetsPageProtectionHeaders(t *testing.T) {
+	h := handlerForFS(makeTestFS())
+	for _, path := range []string{"/", "/assets/test.js", "/works/a.md"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		csp := rec.Header().Get("Content-Security-Policy")
+		for _, want := range []string{"script-src 'self';", "frame-ancestors 'none'"} {
+			if !strings.Contains(csp, want) {
+				t.Errorf("GET %s CSP = %q, want %q", path, csp, want)
+			}
+		}
+		if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
+			t.Errorf("GET %s X-Frame-Options = %q", path, got)
+		}
+	}
+}

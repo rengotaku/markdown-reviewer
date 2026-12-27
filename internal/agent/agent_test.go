@@ -182,3 +182,18 @@ func TestStatusDoesNotWaitForSend(t *testing.T) {
 	close(release)
 	require.True(t, (<-done).Sent)
 }
+
+func TestControlCharacterInPathIsNotSent(t *testing.T) {
+	for _, name := range []string{"a\rb.md", "a\nb.md", "a\x1bb.md", "a\u0085b.md"} {
+		path := "/repo/" + name
+		reached := false
+		a := &fakeAdapter{id: "claude", sessions: []Session{{ID: "s", Cwd: "/repo", Ready: true}},
+			send: func(context.Context, Session, string) error { reached = true; return nil }}
+		if got := New(a).Send(context.Background(), path); got.Sent || got.Reason != "unsafe_path" {
+			t.Errorf("%q: %+v", name, got)
+		}
+		if reached {
+			t.Errorf("%q reached the terminal", name)
+		}
+	}
+}

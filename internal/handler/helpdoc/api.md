@@ -483,7 +483,8 @@ graph TD
 
 本文なし。サーバで解決した絶対パスから `mr comments '<path>'` を生成する。
 任意コマンドは受け付けない。応答は `{"sent":true,"command":"...","session_name":"..."}`。
-送れなければ `sent:false` と `reason`（`no_session` / `busy` / `no_terminal` / `send_failed`）。
+送れなければ `sent:false` と `reason`（`no_session` / `busy` / `no_terminal` / `send_failed` /
+`unsafe_path`: パスに改行などの制御文字がある）。
 クライアントは保存・revision 作成後に呼び、失敗時はコマンドをクリップボードへコピーする。
 保存失敗時は直接送信せずコピーのみ。自動再送はしない。
 エディタは押してから応答が返るまで、ボタンをスピナー表示にして押せなくする。
@@ -499,7 +500,7 @@ send 1 回ごとに、サーバのログへ `agent: send` を 1 行出す。項�
 `shell` は応答完了後にバックグラウンドのシェル処理が残る場合を含む。
 観測例: https://github.com/herdrdev/herdr/issues/3414
 認証キーと内部ソケットは読まない。
-ブラウザからの登録・送信は API と同じホストの Origin のみ許可する（開発用のポート違いは可）。
+ブラウザから API を呼べるのは、サーバと同じホスト・同じポートで開いたページだけ。ほかの Origin は 403 になる。
 
 ### `GET /api/agents/status/*path?root=<name>`
 

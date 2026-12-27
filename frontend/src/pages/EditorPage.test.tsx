@@ -511,6 +511,40 @@ describe("EditorPage", () => {
     expect(useToast.getState().toasts.some((t) => t.severity === "success")).toBe(true);
   });
 
+  it("neither sends nor copies when the path holds a control character", async () => {
+    const { http, HttpResponse } = await import("msw");
+    const { server } = await import("@/test/mocks/server");
+    let sent = false;
+    server.use(
+      http.get("http://localhost:8080/api/config", () =>
+        HttpResponse.json({
+          review_root_name: "works",
+          review_root: "/tmp/mock\rroot",
+          review_roots: [{ name: "works", path: "/tmp/mock\rroot" }],
+        })
+      ),
+      http.post("http://localhost:8080/api/agents/send/*", () => {
+        sent = true;
+        return HttpResponse.json({ sent: true });
+      })
+    );
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    renderPage();
+    await user.click(await screen.findByTestId("sidebar-file-README.md"));
+    await waitFor(() =>
+      expect(screen.getByTestId("editor-active-path")).toHaveTextContent("README.md")
+    );
+    await user.click(screen.getByTestId("editor-copy-review-command"));
+    await waitFor(() =>
+      expect(
+        useToast.getState().toasts.some((t) => t.message.includes("制御文字"))
+      ).toBe(true)
+    );
+    expect(sent).toBe(false);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it("sends the review command after creating the revision, without copying", async () => {
     const { http, HttpResponse } = await import("msw");
     const { server } = await import("@/test/mocks/server");
@@ -1701,7 +1735,7 @@ describe("EditorPage selection menu (#233)", () => {
       right: 150,
     });
     fakeEditor.view.posAtCoords = () =>
-      pointerPos === null ? null : { pos: pointerPos, inside: -1 };
+      pointerPos === null ? null : { pos: pointerPos, inside: -1, affinity: 1 };
     useEditorInstance.getState().setEditor(fakeEditor);
     return fakeEditor;
   }

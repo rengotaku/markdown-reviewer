@@ -31,6 +31,9 @@ type Handler struct {
 	onAdhocDir func(prev, dir string)
 	agents     agent.Sender
 	writeLocks sync.Map
+	// adhocMu keeps the ad-hoc slot in memory and its record on disk pointing at
+	// the same file when two registrations overlap.
+	adhocMu sync.Mutex
 }
 
 // NewHandler builds a Handler. roots may be nil when the files API is not
@@ -163,14 +166,16 @@ func (h *Handler) Config(c *gin.Context) {
 	})
 }
 
-// corsMiddleware answers only pages served from the same host name (the port may
-// differ, as with the Vite dev server). The API has no authentication, so a
-// request sent by any other site is refused outright, not merely left unreadable.
+// corsMiddleware answers only pages served from the origin the request was sent
+// to. The API has no authentication, so a request sent by any other page is
+// refused outright, not merely left unreadable. The port counts: another local
+// app on the same host name is still another site. The Vite dev server passes
+// because it proxies /api and keeps its own Host header.
 func corsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
 		if origin != "" {
-			if !sameHostOrigin(origin, c.Request.Host) {
+			if !sameOrigin(origin, c.Request.Host) {
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "cross-origin requests are not allowed"})
 				return
 			}

@@ -16,7 +16,9 @@ func TestCORS_RefusesOtherSites(t *testing.T) {
 	}{
 		{"no origin (CLI)", http.MethodGet, "", http.StatusOK},
 		{"same host", http.MethodGet, "http://localhost:15174", http.StatusOK},
-		{"same host, other port", http.MethodGet, "http://localhost:5174", http.StatusOK},
+		{"same host, other port", http.MethodGet, "http://localhost:3000", http.StatusForbidden},
+		{"same host, other port, write", http.MethodPost, "http://localhost:3000", http.StatusForbidden},
+		{"same host, default port", http.MethodGet, "http://localhost", http.StatusForbidden},
 		{"other site", http.MethodGet, "https://unrelated.example", http.StatusForbidden},
 		{"other site, write", http.MethodPost, "https://unrelated.example", http.StatusForbidden},
 		{"other site, preflight", http.MethodOptions, "https://unrelated.example", http.StatusForbidden},

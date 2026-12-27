@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -243,4 +244,57 @@ func TestAdhocCurrent_DoesNotChangeTheSlot(t *testing.T) {
 	}
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
 	assert.Equal(t, first, filepath.Join(resp.Dir, resp.Path))
+}
+
+func TestAdhoc_CommentsSurviveAServerRestart(t *testing.T) {
+	t.Setenv("REVIEWER_CONFIG_DIR", t.TempDir())
+	outside := outsideFile(t, "draft.md", "# draft")
+	before, _ := setupFilesHandler(t)
+	require.Equal(t, http.StatusOK, postAdhoc(t, before, outside).Code)
+	require.NoError(t, reviewstore.Ingest(files.AdhocRootName, "draft.md"))
+	_, err := reviewstore.AddComment(files.AdhocRootName, "draft.md", reviewstore.Comment{Scope: "global", Body: "x"})
+	require.NoError(t, err)
+
+	after, _ := setupFilesHandler(t)
+	require.Equal(t, http.StatusOK, postAdhoc(t, after, outside).Code)
+	review, err := reviewstore.ReadReview(files.AdhocRootName, "draft.md")
+	require.NoError(t, err)
+	assert.Len(t, review.Comments, 1)
+
+	// Same file name in another directory is another file: its slot starts empty.
+	other := outsideFile(t, "draft.md", "# other")
+	restarted, _ := setupFilesHandler(t)
+	require.Equal(t, http.StatusOK, postAdhoc(t, restarted, other).Code)
+	assert.False(t, reviewstore.HasEntry(files.AdhocRootName, "draft.md"))
+}
+
+func TestAdhoc_RegistrationsDoNotOverlap(t *testing.T) {
+	t.Setenv("REVIEWER_CONFIG_DIR", t.TempDir())
+	h, _ := setupFilesHandler(t)
+	first, second := outsideFile(t, "a.md", "# 1"), outsideFile(t, "a.md", "# 2")
+	done := make(chan struct{})
+	overlapped := false
+	// The hook runs inside the first registration: a second one started there
+	// must wait for it.
+	h.SetAdhocDirHook(func(prev, _ string) {
+		if prev != "" {
+			return
+		}
+		go func() {
+			defer close(done)
+			postAdhoc(t, h, second)
+		}()
+		select {
+		case <-done:
+			overlapped = true
+		case <-time.After(300 * time.Millisecond):
+		}
+	})
+	require.Equal(t, http.StatusOK, postAdhoc(t, h, first).Code)
+	<-done
+	require.False(t, overlapped)
+
+	recorded, err := reviewstore.SlotFile(files.AdhocRootName)
+	require.NoError(t, err)
+	require.Equal(t, second, recorded)
 }
