@@ -116,15 +116,20 @@ func (h *Handler) Summaries(c *gin.Context) {
 // different port on the same host.
 func allowTerminalOrigin(c *gin.Context) bool {
 	origin := c.GetHeader("Origin")
-	if origin == "" {
-		return true
-	}
-	from, err := url.Parse(origin)
-	target, targetErr := url.Parse("http://" + c.Request.Host)
-	if err == nil && targetErr == nil && (from.Scheme == "http" || from.Scheme == "https") &&
-		from.Hostname() != "" && strings.EqualFold(from.Hostname(), target.Hostname()) {
+	if origin == "" || sameHostOrigin(origin, c.Request.Host) {
 		return true
 	}
 	c.JSON(http.StatusForbidden, gin.H{"error": "terminal handoff requires the same host"})
 	return false
+}
+
+// sameHostOrigin reports whether an Origin header names the same host as the
+// request's Host header, ignoring the port.
+func sameHostOrigin(origin, host string) bool {
+	from, err := url.Parse(origin)
+	if err != nil || (from.Scheme != "http" && from.Scheme != "https") || from.Hostname() == "" {
+		return false
+	}
+	target, err := url.Parse("http://" + host)
+	return err == nil && strings.EqualFold(from.Hostname(), target.Hostname())
 }
