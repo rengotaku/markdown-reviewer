@@ -183,7 +183,7 @@ markdown-review-server service install   # 設定そのままで新バイナリ�
 - JSON 形式の `--review-roots '[{"name":...,"path":...}]'` / `--review-root DIR` も後方互換で使える
 - ラベル: `com.user.markdown-reviewer`（`--label` で変更可）
 - ポート: デフォルト `15174`
-- 待ち受け: 自分の PC（`127.0.0.1` と `::1`）だけ。API に認証が無いため、ほかの端末からは使えない。使う必要があるときだけ、環境変数 `HOST`（例: `HOST=0.0.0.0`）で待ち受けるアドレスを指定する
+- 待ち受け: 自分の PC（`127.0.0.1` と `::1`）だけ。`service install` で登録した常駐では変更できない
 - ログ: `~/Library/Logs/markdown-reviewer/markdown-reviewer.{out,err}.log`
 
 ## 開発

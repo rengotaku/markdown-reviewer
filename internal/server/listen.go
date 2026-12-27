@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"syscall"
 )
 
 // listen opens the sockets the server accepts on. With an empty host it binds
@@ -34,6 +35,12 @@ func listen(ctx context.Context, host, port string) ([]net.Listener, error) {
 		return nil, fmt.Errorf("listen: %w", err)
 	}
 	v6, err := lc.Listen(ctx, "tcp6", net.JoinHostPort("::1", bound))
+	if errors.Is(err, syscall.EADDRINUSE) {
+		// Another process owns ::1:port. Serving on IPv4 alone would send
+		// "localhost" clients that prefer IPv6 to that process instead.
+		_ = v4.Close()
+		return nil, fmt.Errorf("listen: %w", err)
+	}
 	if err != nil {
 		slog.Warn("IPv6 loopback unavailable, serving on 127.0.0.1 only", "err", err)
 		return []net.Listener{v4}, nil

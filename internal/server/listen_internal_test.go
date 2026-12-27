@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"syscall"
 	"testing"
 	"time"
 
@@ -44,6 +45,24 @@ func TestListen_PortInUse(t *testing.T) {
 	require.Error(t, err)
 	_, err = listen(context.Background(), "127.0.0.1", port)
 	require.Error(t, err)
+}
+
+func TestListen_IPv6PortInUse(t *testing.T) {
+	taken, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 loopback")
+	}
+	defer func() { _ = taken.Close() }()
+	_, port, err := net.SplitHostPort(taken.Addr().String())
+	require.NoError(t, err)
+
+	_, err = listen(context.Background(), "", port)
+	require.ErrorIs(t, err, syscall.EADDRINUSE)
+
+	// The IPv4 socket opened first must have been released.
+	v4, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", port))
+	require.NoError(t, err)
+	require.NoError(t, v4.Close())
 }
 
 func TestServeAll_StopsEveryListenerWhenOneFails(t *testing.T) {
