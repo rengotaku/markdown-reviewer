@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -265,4 +266,35 @@ func TestAdhoc_CommentsSurviveAServerRestart(t *testing.T) {
 	restarted, _ := setupFilesHandler(t)
 	require.Equal(t, http.StatusOK, postAdhoc(t, restarted, other).Code)
 	assert.False(t, reviewstore.HasEntry(files.AdhocRootName, "draft.md"))
+}
+
+func TestAdhoc_RegistrationsDoNotOverlap(t *testing.T) {
+	t.Setenv("REVIEWER_CONFIG_DIR", t.TempDir())
+	h, _ := setupFilesHandler(t)
+	first, second := outsideFile(t, "a.md", "# 1"), outsideFile(t, "a.md", "# 2")
+	done := make(chan struct{})
+	overlapped := false
+	// The hook runs inside the first registration: a second one started there
+	// must wait for it.
+	h.SetAdhocDirHook(func(prev, _ string) {
+		if prev != "" {
+			return
+		}
+		go func() {
+			defer close(done)
+			postAdhoc(t, h, second)
+		}()
+		select {
+		case <-done:
+			overlapped = true
+		case <-time.After(300 * time.Millisecond):
+		}
+	})
+	require.Equal(t, http.StatusOK, postAdhoc(t, h, first).Code)
+	<-done
+	require.False(t, overlapped)
+
+	recorded, err := reviewstore.SlotFile(files.AdhocRootName)
+	require.NoError(t, err)
+	require.Equal(t, second, recorded)
 }

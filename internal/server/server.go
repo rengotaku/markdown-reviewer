@@ -51,9 +51,6 @@ type Config struct {
 	// tab name. Leave both empty to disable the files API entirely
 	// (handlers respond with 500).
 	ReviewRoot string `env:"REVIEW_ROOT"`
-	// AllowedOrigins lists page origins that may call the API besides the
-	// server's own (comma-separated). Only the Vite dev server needs it.
-	AllowedOrigins []string `env:"ALLOWED_ORIGINS"`
 	// ReviewAllowSymlinkHub opts the single-REVIEW_ROOT fallback into hub
 	// mode: direct symlink children of ReviewRoot are trusted as implicit
 	// sub-roots. Only affects the REVIEW_ROOT path — REVIEW_ROOTS entries
@@ -136,7 +133,6 @@ func Run(ctx context.Context) error {
 	}
 
 	h := handler.NewHandler(svc, roots, hub)
-	h.SetAllowedOrigins(cfg.AllowedOrigins)
 	h.SetAgentSender(agentsetup.NewPersistentService())
 	if adhocDirHook != nil {
 		h.SetAdhocDirHook(adhocDirHook)

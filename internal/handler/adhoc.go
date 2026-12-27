@@ -55,6 +55,9 @@ func (h *Handler) Adhoc(c *gin.Context) {
 	dir, base := filepath.Split(abs)
 	dir = filepath.Clean(dir)
 
+	h.adhocMu.Lock()
+	defer h.adhocMu.Unlock()
+
 	// Re-opening the file the slot already holds keeps its comments: that is
 	// the same review continuing, not a new one. Only a different file wipes.
 	if resolver, ok := h.roots.Get(files.AdhocRootName); ok &&

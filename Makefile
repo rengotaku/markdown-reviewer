@@ -48,7 +48,7 @@ run:
 
 ## run-server: Run Go server with hot reload (uses -tags dev so embed is bypassed)
 run-server:
-	ALLOWED_ORIGINS="$${ALLOWED_ORIGINS:-http://localhost:$(FRONTEND_PORT)}" air
+	air
 
 ## run-frontend: Run Vite dev server (proxies /api to Go)
 run-frontend:

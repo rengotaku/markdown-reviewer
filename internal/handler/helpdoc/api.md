@@ -501,7 +501,6 @@ send 1 回ごとに、サーバのログへ `agent: send` を 1 行出す。項�
 観測例: https://github.com/herdrdev/herdr/issues/3414
 認証キーと内部ソケットは読まない。
 ブラウザから API を呼べるのは、サーバと同じホスト・同じポートで開いたページだけ。ほかの Origin は 403 になる。
-開発サーバなど別ポートのページを許可するときは `ALLOWED_ORIGINS`（カンマ区切り）に Origin を並べる。
 
 ### `GET /api/agents/status/*path?root=<name>`
 

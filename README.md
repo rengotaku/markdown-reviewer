@@ -65,7 +65,6 @@ REVIEW_ROOTS='[{"name":"works","path":"'"$HOME"'/works"},{"name":"notes","path":
 | `REVIEW_ALLOW_SYMLINK_HUB` | `false` | 単一 `REVIEW_ROOT` を hub モードにする。ルート直下の**第一階層の symlink 子**を implicit sub-root として信頼し、その配下（外に出るリンク先）を開けるようにする。より深い階層の symlink 経由の外部脱出は依然として拒否 |
 | `PORT` | `8080` | listen ポート |
 | `HOST` | なし（`127.0.0.1` と `::1` だけ） | 待ち受けるアドレス。API に認証が無いので、ほかの端末から使うときだけ指定する |
-| `ALLOWED_ORIGINS` | (なし) | API を呼べるページの Origin を追加する（カンマ区切り。例 `http://localhost:5174`）。既定ではサーバ自身が配信したページだけ。`make run` は Vite の分を自動で渡す |
 | `DATABASE_DSN` | `app.db` | ユーザー DB（boilerplate 由来で実質未使用。`:memory:` 推奨） |
 | `MARKDOWN_REVIEWER_BASE_URL` | (リクエストの Host から導出) | hint に埋める base URL の固定 |
 
