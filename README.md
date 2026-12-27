@@ -64,6 +64,7 @@ REVIEW_ROOTS='[{"name":"works","path":"'"$HOME"'/works"},{"name":"notes","path":
 | `REVIEW_ROOT` | (なし) | 単一ルート指定（`name` は basename になる） |
 | `REVIEW_ALLOW_SYMLINK_HUB` | `false` | 単一 `REVIEW_ROOT` を hub モードにする。ルート直下の**第一階層の symlink 子**を implicit sub-root として信頼し、その配下（外に出るリンク先）を開けるようにする。より深い階層の symlink 経由の外部脱出は依然として拒否 |
 | `PORT` | `8080` | listen ポート |
+| `HOST` | なし（`127.0.0.1` と `::1` だけ） | 待ち受けるアドレス。API に認証が無いので、ほかの端末から使うときだけ指定する |
 | `DATABASE_DSN` | `app.db` | ユーザー DB（boilerplate 由来で実質未使用。`:memory:` 推奨） |
 | `MARKDOWN_REVIEWER_BASE_URL` | (リクエストの Host から導出) | hint に埋める base URL の固定 |
 
@@ -182,6 +183,7 @@ markdown-review-server service install   # 設定そのままで新バイナリ�
 - JSON 形式の `--review-roots '[{"name":...,"path":...}]'` / `--review-root DIR` も後方互換で使える
 - ラベル: `com.user.markdown-reviewer`（`--label` で変更可）
 - ポート: デフォルト `15174`
+- 待ち受け: 自分の PC（`127.0.0.1` と `::1`）だけ。`service install` で登録した常駐では変更できない
 - ログ: `~/Library/Logs/markdown-reviewer/markdown-reviewer.{out,err}.log`
 
 ## 開発

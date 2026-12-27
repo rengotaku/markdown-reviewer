@@ -7,7 +7,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -33,7 +32,11 @@ import (
 )
 
 type Config struct {
-	Port        string `env:"PORT,default=8080"`
+	Port string `env:"PORT,default=8080"`
+	// Host is the address to listen on. Empty (the default) means loopback
+	// only: the API has no authentication, so nothing beyond this machine
+	// should reach it unless the operator opts in (e.g. HOST=0.0.0.0).
+	Host        string `env:"HOST"`
 	DatabaseDSN string `env:"DATABASE_DSN,default=app.db"`
 	JWTSecret   string `env:"JWT_SECRET,default=change-me-in-production"`
 	// ReviewRoots is a JSON array of {name, path} entries describing every
@@ -142,11 +145,15 @@ func Run(ctx context.Context) error {
 	}
 
 	srv := &http.Server{
-		Addr:         ":" + cfg.Port,
-		Handler:      h.Routes(static.Handler()),
+		Handler:      guardLoopbackHost(cfg.Host, h.Routes(static.Handler())),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  60 * time.Second,
+	}
+
+	listeners, err := listen(ctx, cfg.Host, cfg.Port)
+	if err != nil {
+		return err
 	}
 
 	// The server runs in a goroutine; its terminal state — either a real
@@ -154,12 +161,8 @@ func Run(ctx context.Context) error {
 	// through errCh so the select below is the single decision point.
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("starting server", "port", cfg.Port)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-			return
-		}
-		errCh <- nil
+		slog.Info("starting server", "host", cfg.Host, "port", cfg.Port)
+		errCh <- serveAll(srv, listeners)
 	}()
 
 	select {

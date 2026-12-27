@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -195,11 +196,17 @@ func Install(opts Options, argv0 string, runner Runner, out io.Writer) error {
 // port. It's a package var so flow tests can stub it and stay independent of
 // the host's real TCP state.
 var checkPortFree = func(port string) error {
-	ln, err := net.Listen("tcp", ":"+port)
-	if err != nil {
-		return fmt.Errorf("port %s is already in use", port)
+	// The server listens on loopback, so probe those addresses: on macOS a
+	// wildcard bind succeeds even while 127.0.0.1:port is taken.
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		ln, err := net.Listen("tcp", net.JoinHostPort(host, port))
+		if errors.Is(err, syscall.EADDRINUSE) || (err != nil && host == "127.0.0.1") {
+			return fmt.Errorf("port %s is already in use", port)
+		}
+		if err == nil {
+			_ = ln.Close()
+		}
 	}
-	_ = ln.Close()
 	return nil
 }
 

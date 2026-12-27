@@ -163,10 +163,17 @@ func (h *Handler) Config(c *gin.Context) {
 	})
 }
 
+// corsMiddleware answers only pages served from the same host name (the port may
+// differ, as with the Vite dev server). The API has no authentication, so a
+// request sent by any other site is refused outright, not merely left unreadable.
 func corsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
 		if origin != "" {
+			if !sameHostOrigin(origin, c.Request.Host) {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "cross-origin requests are not allowed"})
+				return
+			}
 			c.Header("Access-Control-Allow-Origin", origin)
 			c.Header("Vary", "Origin")
 			c.Header("Access-Control-Allow-Credentials", "true")
