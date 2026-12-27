@@ -23,8 +23,8 @@ type adhocRequest struct {
 // deeplink needs (issue #240).
 //
 // The slot is deliberately volatile: it is never written to REVIEW_ROOTS or
-// the launchd plist, it dies with the process, and taking it over for a new
-// file first deletes the previous occupant's sidecar so old comments can't
+// the launchd plist, the registration dies with the process, and taking it over
+// for a new file first deletes the previous occupant's sidecar so old comments can't
 // resurface under a path they don't belong to.
 //
 // A path that already sits inside a configured root is answered with that
@@ -63,9 +63,22 @@ func (h *Handler) Adhoc(c *gin.Context) {
 		return
 	}
 
-	if purgeErr := reviewstore.PurgeRoot(files.AdhocRootName); purgeErr != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": purgeErr.Error()})
+	// The slot is empty after a restart, but the comments on disk may still
+	// belong to this very file. A failed read stops here rather than purging.
+	previous, err := reviewstore.SlotFile(files.AdhocRootName)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
+	}
+	if previous != abs {
+		if purgeErr := reviewstore.PurgeRoot(files.AdhocRootName); purgeErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": purgeErr.Error()})
+			return
+		}
+		if recordErr := reviewstore.RecordSlotFile(files.AdhocRootName, abs); recordErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": recordErr.Error()})
+			return
+		}
 	}
 	prev, err := h.roots.SetAdhoc(dir, base)
 	if err != nil {

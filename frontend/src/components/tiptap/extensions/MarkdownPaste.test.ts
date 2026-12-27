@@ -39,8 +39,9 @@ function paste(
     clipboardData: { getData: (type: string) => data[type] ?? "" },
   } as unknown as ClipboardEvent;
   return (
-    ed.view.someProp("handlePaste", (f) => f(ed.view, event, ed.state.doc.slice(0, 0))) ??
-    false
+    ed.view.someProp("handlePaste", (f) =>
+      f(ed.view, event, ed.state.doc.slice(0, 0), false)
+    ) ?? false
   );
 }
 

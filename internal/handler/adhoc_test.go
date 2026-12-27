@@ -244,3 +244,25 @@ func TestAdhocCurrent_DoesNotChangeTheSlot(t *testing.T) {
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
 	assert.Equal(t, first, filepath.Join(resp.Dir, resp.Path))
 }
+
+func TestAdhoc_CommentsSurviveAServerRestart(t *testing.T) {
+	t.Setenv("REVIEWER_CONFIG_DIR", t.TempDir())
+	outside := outsideFile(t, "draft.md", "# draft")
+	before, _ := setupFilesHandler(t)
+	require.Equal(t, http.StatusOK, postAdhoc(t, before, outside).Code)
+	require.NoError(t, reviewstore.Ingest(files.AdhocRootName, "draft.md"))
+	_, err := reviewstore.AddComment(files.AdhocRootName, "draft.md", reviewstore.Comment{Scope: "global", Body: "x"})
+	require.NoError(t, err)
+
+	after, _ := setupFilesHandler(t)
+	require.Equal(t, http.StatusOK, postAdhoc(t, after, outside).Code)
+	review, err := reviewstore.ReadReview(files.AdhocRootName, "draft.md")
+	require.NoError(t, err)
+	assert.Len(t, review.Comments, 1)
+
+	// Same file name in another directory is another file: its slot starts empty.
+	other := outsideFile(t, "draft.md", "# other")
+	restarted, _ := setupFilesHandler(t)
+	require.Equal(t, http.StatusOK, postAdhoc(t, restarted, other).Code)
+	assert.False(t, reviewstore.HasEntry(files.AdhocRootName, "draft.md"))
+}

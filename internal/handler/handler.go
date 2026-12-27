@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/gin-gonic/gin"
@@ -31,6 +32,9 @@ type Handler struct {
 	onAdhocDir func(prev, dir string)
 	agents     agent.Sender
 	writeLocks sync.Map
+	// allowedOrigins are extra page origins that may call the API. See
+	// SetAllowedOrigins.
+	allowedOrigins []string
 }
 
 // NewHandler builds a Handler. roots may be nil when the files API is not
@@ -62,9 +66,15 @@ func (h *Handler) SetAdhocDirHook(fn func(prev, dir string)) {
 	h.onAdhocDir = fn
 }
 
+// SetAllowedOrigins lists origins (scheme://host:port) that may call the API
+// besides the server's own, e.g. the Vite dev server. Call it before Routes.
+func (h *Handler) SetAllowedOrigins(origins []string) {
+	h.allowedOrigins = origins
+}
+
 func (h *Handler) Routes(staticHandler http.Handler) http.Handler {
 	r := gin.New()
-	r.Use(gin.Logger(), gin.Recovery(), corsMiddleware())
+	r.Use(gin.Logger(), gin.Recovery(), corsMiddleware(h.allowedOrigins))
 
 	r.GET("/health", h.Health)
 
@@ -163,14 +173,15 @@ func (h *Handler) Config(c *gin.Context) {
 	})
 }
 
-// corsMiddleware answers only pages served from the same host name (the port may
-// differ, as with the Vite dev server). The API has no authentication, so a
-// request sent by any other site is refused outright, not merely left unreadable.
-func corsMiddleware() gin.HandlerFunc {
+// corsMiddleware answers only pages served from this server's own origin or from
+// one listed in allowed. The API has no authentication, so a request sent by any
+// other page is refused outright, not merely left unreadable. The port counts:
+// another local app on the same host name is still another site.
+func corsMiddleware(allowed []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
 		if origin != "" {
-			if !sameHostOrigin(origin, c.Request.Host) {
+			if !sameOrigin(origin, c.Request.Host) && !slices.Contains(allowed, origin) {
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "cross-origin requests are not allowed"})
 				return
 			}

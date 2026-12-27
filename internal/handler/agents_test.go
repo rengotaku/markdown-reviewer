@@ -72,6 +72,8 @@ func TestAgentFallbackAndPathValidation(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/agents/send/a.md", nil)
 	request.Header.Set("Origin", "http://localhost:5174")
+	require.Equal(t, http.StatusForbidden, serve(h, request).Code)
+	request.Header.Set("Origin", "http://localhost:8080")
 	require.Equal(t, http.StatusOK, serve(h, request).Code)
 	for _, body := range []string{`{}`, `invalid`, `{"agent_id":"missing","pid":123,"session_id":"missing"}`} {
 		response = serve(h, httptest.NewRequest(http.MethodPost, "/api/agents/register/a.md", strings.NewReader(body)))

@@ -697,3 +697,41 @@ func TestReanchorReview_KeepsSnippetAcrossSoftLineBreak(t *testing.T) {
 		})
 	}
 }
+
+func TestDeletedCommentIDIsNotReused(t *testing.T) {
+	withTempStore(t)
+	const root, rel = "rooms", "ids.md"
+	if err := Ingest(root, rel); err != nil {
+		t.Fatal(err)
+	}
+	add := func() string {
+		t.Helper()
+		c, err := AddComment(root, rel, Comment{Scope: "global", Body: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	add()
+	for _, want := range []string{"c-002", "c-003"} {
+		got := add()
+		if got != want {
+			t.Fatalf("id = %s, want %s", got, want)
+		}
+		if err := DeleteComment(root, rel, got); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A review.json written before last_comment_no existed: the number is
+	// taken from the comments that are there, before the delete drops one.
+	if err := saveReview(root, rel, Review{Comments: []Comment{{ID: "c-007", Body: "old", Status: StatusOpen}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteComment(root, rel, "c-007"); err != nil {
+		t.Fatal(err)
+	}
+	if got := add(); got != "c-008" {
+		t.Fatalf("id = %s, want c-008", got)
+	}
+}

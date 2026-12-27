@@ -16,9 +16,6 @@ import (
 )
 
 func (h *Handler) RegisterAgent(c *gin.Context) {
-	if !allowTerminalOrigin(c) {
-		return
-	}
 	full, _, _, ok := h.resolveRequest(c)
 	if !ok {
 		return
@@ -34,9 +31,6 @@ func (h *Handler) RegisterAgent(c *gin.Context) {
 }
 
 func (h *Handler) SendAgent(c *gin.Context) {
-	if !allowTerminalOrigin(c) {
-		return
-	}
 	full, _, _, ok := h.resolveRequest(c)
 	if !ok {
 		return
@@ -53,9 +47,6 @@ func (h *Handler) SendAgent(c *gin.Context) {
 // StatusAgent reports the state of the session a send would go to, so the
 // editor can show whether the AI is still replying. It never sends anything.
 func (h *Handler) StatusAgent(c *gin.Context) {
-	if !allowTerminalOrigin(c) {
-		return
-	}
 	full, rel, name, ok := h.resolveRequest(c)
 	if !ok {
 		return
@@ -111,25 +102,25 @@ func (h *Handler) Summaries(c *gin.Context) {
 	c.JSON(http.StatusOK, SummariesResponse{Summaries: out})
 }
 
-// The general API allows CORS, but a terminal handoff must not be triggered
-// from an unrelated website. CLI requests have no Origin; Vite may use a
-// different port on the same host.
-func allowTerminalOrigin(c *gin.Context) bool {
-	origin := c.GetHeader("Origin")
-	if origin == "" || sameHostOrigin(origin, c.Request.Host) {
-		return true
-	}
-	c.JSON(http.StatusForbidden, gin.H{"error": "terminal handoff requires the same host"})
-	return false
-}
-
-// sameHostOrigin reports whether an Origin header names the same host as the
-// request's Host header, ignoring the port.
-func sameHostOrigin(origin, host string) bool {
+// sameOrigin reports whether an Origin header names the same host and port as
+// the request's Host header. A missing port on either side means the default
+// port of the origin's scheme.
+func sameOrigin(origin, host string) bool {
 	from, err := url.Parse(origin)
 	if err != nil || (from.Scheme != "http" && from.Scheme != "https") || from.Hostname() == "" {
 		return false
 	}
-	target, err := url.Parse("http://" + host)
-	return err == nil && strings.EqualFold(from.Hostname(), target.Hostname())
+	target, err := url.Parse(from.Scheme + "://" + host)
+	return err == nil && strings.EqualFold(from.Hostname(), target.Hostname()) &&
+		effectivePort(from) == effectivePort(target)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
 }

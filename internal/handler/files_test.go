@@ -1065,3 +1065,17 @@ func TestStatFile_SameSecondDoubleSave_DetectedViaSha(t *testing.T) {
 	require.Equal(t, resp1.Modified, resp2.Modified, "test setup: mtimes must be identical to exercise the same-second case")
 	assert.NotEqual(t, resp1.Sha, resp2.Sha, "sha must differ even though mtime did not")
 }
+
+func TestFiles_Write_KeepsFileMode(t *testing.T) {
+	h, root := setupFilesHandler(t)
+	for _, mode := range []os.FileMode{0o644, 0o664, 0o600} {
+		path := filepath.Join(root, "a.md")
+		require.NoError(t, os.WriteFile(path, []byte("# A"), 0o600))
+		require.NoError(t, os.Chmod(path, mode))
+		req := httptest.NewRequest(http.MethodPut, "/api/files/a.md", strings.NewReader(`{"content":"# B"}`))
+		require.Equal(t, http.StatusOK, serve(h, req).Code)
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Equal(t, mode, info.Mode().Perm())
+	}
+}
