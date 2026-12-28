@@ -21,9 +21,16 @@ import (
 // one tool call per Edit plus one per `mr reply`, and every call resends the
 // AI session's whole context — so collapsing them into one command is what
 // actually cuts the cost, not shrinking any single output.
-type applyInput struct {
-	Edits   []applyEdit  `json:"edits"`
-	Replies []applyReply `json:"replies"`
+//
+// BaseSha, Handoffs and Summary come from someone other than the session: they
+// answer from `mr brief --json` and cannot look anything up (#463). BaseSha is
+// the body they were given, Handoffs the comments they could not answer.
+type applyInput struct { //nolint:govet // the field order is the order `mr brief --json` has a model write them in
+	BaseSha  string         `json:"base_sha"`
+	Edits    []applyEdit    `json:"edits"`
+	Replies  []applyReply   `json:"replies"`
+	Handoffs []applyHandoff `json:"handoffs"`
+	Summary  string         `json:"summary"`
 }
 
 // New is a pointer so a missing or null "new" is rejected instead of being
@@ -41,6 +48,32 @@ type applyEdit struct {
 type applyReply struct {
 	ID   string `json:"id"`
 	Body string `json:"body"`
+}
+
+type applyHandoff struct {
+	ID   string `json:"id"`
+	Note string `json:"note"`
+}
+
+// pendingReply is one reply to write: an applyReply, or an applyHandoff whose
+// note becomes the body.
+type pendingReply struct {
+	at      string // where it came from, for error messages
+	field   string // the input field holding body
+	id      string
+	body    string
+	handoff bool
+}
+
+func (in applyInput) pendingReplies() []pendingReply {
+	out := make([]pendingReply, 0, len(in.Replies)+len(in.Handoffs))
+	for i, r := range in.Replies {
+		out = append(out, pendingReply{at: fmt.Sprintf("replies[%d]", i), field: "body", id: r.ID, body: r.Body})
+	}
+	for i, h := range in.Handoffs {
+		out = append(out, pendingReply{at: fmt.Sprintf("handoffs[%d]", i), field: "note", id: h.ID, body: h.Note, handoff: true})
+	}
+	return out
 }
 
 const applyUsage = "usage: mr apply <path> [<json-file>|-] [--author NAME] [--force]"
@@ -67,6 +100,12 @@ EOF
 - 1 つのコメントへの返信は 1 つにまとめる。解決済みのコメントには返せない
 - 文字列の中の改行は \n と書く
 - 前回読んだ後に本文が変わっていると止まる。mr brief で読み直す（意図して無視するときだけ --force）
+
+mr brief --json を渡した別の担当の返答には、次の欄も入る（自分で対応するときは書かない）。
+
+- base_sha: 渡した本文の版。その後に本文が変わっていると止まる
+- handoffs: 応えられないコメント。{"id": "c-002", "note": "調べること・すること"} の形で書く。返信済みには数えず、次の mr brief にまた出る
+- summary: 対応のまとめ。結果の先頭に出す
 `
 
 // cmdApply implements `mr apply <path> [<json-file>|-] [--author NAME] [--force]`.
@@ -106,8 +145,14 @@ func cmdApply(args []string) error {
 	if err != nil {
 		return err
 	}
-	if gerr := checkWriteGuard(root, rel, abs, flags["force"] != ""); gerr != nil {
-		return gerr
+	force := flags["force"] != ""
+	if in.BaseSha == "" {
+		err = checkWriteGuard(root, rel, abs, force)
+	} else if !force && in.BaseSha != reviewstore.ShortSha(reviewstore.StripAIHint(string(raw))) {
+		err = errors.New("base_sha の版から本文が変わっています（何も書き込んでいません）。mr brief --json で作り直してください")
+	}
+	if err != nil {
+		return err
 	}
 	author := flags["author"]
 	if author == "" {
@@ -118,10 +163,11 @@ func cmdApply(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := validateReplyTargets(root, rel, in.Replies); err != nil {
+	pending := in.pendingReplies()
+	if err := validateReplyTargets(root, rel, pending); err != nil {
 		return err
 	}
-	if err := validateEditTargets(in.Edits, in.Replies); err != nil {
+	if err := validateEditTargets(in.Edits, pending); err != nil {
 		return err
 	}
 
@@ -135,21 +181,36 @@ func cmdApply(args []string) error {
 	}
 
 	date := time.Now().Format("2006-01-02")
-	for _, r := range in.Replies {
-		reply := reviewstore.Reply{Author: author, AI: true, Date: date, Body: r.Body}
+	for _, r := range pending {
+		reply := reviewstore.Reply{Author: author, AI: true, Date: date, Body: r.body, Handoff: r.handoff}
 		// A reply none of the edits answer did not change the body, even if
 		// another reply of the same call did.
-		if lines := editLinesFor(r.ID, string(raw), updated, in.Edits, placed); revID != "" && len(lines) > 0 {
+		if lines := editLinesFor(r.id, string(raw), updated, in.Edits, placed); revID != "" && len(lines) > 0 {
 			reply.RevID = revID
 			reply.EditLines = lines
 		}
-		if _, err := reviewstore.AddReply(root, rel, r.ID, reply); err != nil {
-			return fmt.Errorf("本文は反映済みですが、%s への返信で失敗しました: %w", r.ID, err)
+		if _, err := reviewstore.AddReply(root, rel, r.id, reply); err != nil {
+			return fmt.Errorf("本文は反映済みですが、%s への返信で失敗しました: %w", r.id, err)
 		}
 	}
-	recordLastReadWarn(root, rel, updated)
+	// With a BaseSha the writer is not the one last_read is about: leaving it
+	// alone is what shows the session these edits in its next `mr brief`.
+	if in.BaseSha == "" {
+		recordLastReadWarn(root, rel, updated)
+	}
 
-	fmt.Printf("applied: edits %d 件, replies %d 件%s\n", len(in.Edits), len(in.Replies), replyIDs(in.Replies))
+	if s := strings.TrimSpace(in.Summary); s != "" {
+		fmt.Println(s)
+	}
+	handedOn := ""
+	if n := len(in.Handoffs); n > 0 {
+		ids := make([]string, n)
+		for i, h := range in.Handoffs {
+			ids[i] = h.ID
+		}
+		handedOn = fmt.Sprintf(", handoffs %d 件（%s）", n, strings.Join(ids, ", "))
+	}
+	fmt.Printf("applied: edits %d 件, replies %d 件%s%s\n", len(in.Edits), len(in.Replies), replyIDs(in.Replies), handedOn)
 	fmt.Print(changedLines(updated, placed))
 	review, rerr := reviewstore.ReadReview(root, rel)
 	if rerr != nil {
@@ -224,7 +285,7 @@ func readApplyInput(src string) (applyInput, error) {
 	if err != nil {
 		return applyInput{}, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
+	dec := json.NewDecoder(bytes.NewReader(unfence(data)))
 	dec.DisallowUnknownFields()
 	var in applyInput
 	if err := dec.Decode(&in); err != nil {
@@ -235,10 +296,25 @@ func readApplyInput(src string) (applyInput, error) {
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return applyInput{}, errors.New("apply の入力 JSON の後ろに余分なデータがあります。JSON は 1 つにまとめてください")
 	}
-	if len(in.Edits) == 0 && len(in.Replies) == 0 {
+	if len(in.Edits) == 0 && len(in.Replies) == 0 && len(in.Handoffs) == 0 {
 		return applyInput{}, errors.New("apply の入力に edits も replies もありません")
 	}
 	return in, nil
+}
+
+// unfence drops the code block smaller models put around their JSON when only
+// told to return JSON: Haiku did in 30 of 40 answers until how_to ruled it out
+// (#463). JSON never starts with a backquote, so nothing valid is touched.
+func unfence(data []byte) []byte {
+	const fence = "```"
+	s := bytes.TrimSpace(data)
+	body, open := bytes.CutPrefix(s, []byte(fence))
+	body, closed := bytes.CutSuffix(body, []byte(fence))
+	_, body, line := bytes.Cut(body, []byte("\n")) // the rest of the opening line is the language
+	if !open || !closed || !line {
+		return data
+	}
+	return body
 }
 
 // applyEdits replaces each edit's Old with New in order. Old must occur
@@ -269,10 +345,10 @@ func applyEdits(content string, edits []applyEdit) (string, []placedEdit, error)
 	return content, placed, nil
 }
 
-// validateReplyTargets checks every reply id exists, is still open and appears
-// once, so a bad id is reported before the body is touched.
-func validateReplyTargets(root, rel string, replies []applyReply) error {
-	if len(replies) == 0 {
+// validateReplyTargets checks every id to reply to or hand on exists, is still
+// open and appears once, so a bad id is reported before the body is touched.
+func validateReplyTargets(root, rel string, pending []pendingReply) error {
+	if len(pending) == 0 {
 		return nil
 	}
 	review, err := reviewstore.ReadReview(root, rel)
@@ -284,21 +360,21 @@ func validateReplyTargets(root, rel string, replies []applyReply) error {
 		status[c.ID] = c.Status
 	}
 	seen := map[string]bool{}
-	for i, r := range replies {
-		if strings.TrimSpace(r.Body) == "" {
-			return fmt.Errorf("replies[%d]: body が空です（何も書き込んでいません）", i)
+	for _, r := range pending {
+		if strings.TrimSpace(r.body) == "" {
+			return fmt.Errorf("%s: %s が空です（何も書き込んでいません）", r.at, r.field)
 		}
-		st, ok := status[r.ID]
+		st, ok := status[r.id]
 		if !ok {
-			return fmt.Errorf("replies[%d]: コメント %q がありません（何も書き込んでいません）", i, r.ID)
+			return fmt.Errorf("%s: コメント %q がありません（何も書き込んでいません）", r.at, r.id)
 		}
 		if st == reviewstore.StatusResolved {
-			return fmt.Errorf("replies[%d]: コメント %s は resolved です。mr reopen してから返信してください（何も書き込んでいません）", i, r.ID)
+			return fmt.Errorf("%s: コメント %s は resolved です。mr reopen してから返信してください（何も書き込んでいません）", r.at, r.id)
 		}
-		if seen[r.ID] {
-			return fmt.Errorf("replies[%d]: コメント %s への返信が 2 つあります。1 つにまとめてください（何も書き込んでいません）", i, r.ID)
+		if seen[r.id] {
+			return fmt.Errorf("%s: コメント %s への返信が 2 つあります。1 つにまとめてください（何も書き込んでいません）", r.at, r.id)
 		}
-		seen[r.ID] = true
+		seen[r.id] = true
 	}
 	return nil
 }

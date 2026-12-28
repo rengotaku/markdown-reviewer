@@ -181,7 +181,7 @@ func writeReviewComment(b *strings.Builder, content string, cm reviewstore.Comme
 		if who == "" {
 			who = "?"
 		}
-		fmt.Fprintf(b, "  - 返信 (%s): %s\n", who, rep.Body)
+		fmt.Fprintf(b, "  - %s (%s): %s\n", reviewstore.ReplyKind(rep), who, rep.Body)
 	}
 	b.WriteString("\n")
 }

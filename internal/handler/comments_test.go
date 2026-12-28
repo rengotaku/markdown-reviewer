@@ -546,6 +546,35 @@ func TestReviewMarkdown_OpenOnly(t *testing.T) {
 	assert.NotContains(t, md, "解決済み")
 }
 
+// A handoff is stored by `mr apply`; every reader must be able to tell it from
+// an answer (#463).
+func TestHandoffIsToldApartFromAReply(t *testing.T) {
+	useTempReviewStore(t)
+	h, root := setupFilesHandler(t)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "doc.md"), []byte("# 手順\n"), 0o644))
+	require.Equal(t, http.StatusOK, serve(h, httptest.NewRequest(http.MethodPost, "/api/ingest/doc.md", nil)).Code)
+	require.Equal(t, http.StatusCreated, postJSON(t, h, http.MethodPost, "/api/comments/doc.md",
+		handler.CreateCommentRequest{Scope: "global", Body: "チケットも直して"}).Code)
+	for _, r := range []reviewstore.Reply{
+		{Author: "ai", AI: true, Body: "本文は直しました"},
+		{Author: "ai", AI: true, Handoff: true, Body: "チケットを直す"},
+	} {
+		_, err := reviewstore.AddReply("default", "doc.md", "c-001", r)
+		require.NoError(t, err)
+	}
+
+	md := serve(h, httptest.NewRequest(http.MethodGet, "/api/review/doc.md", nil)).Body.String()
+	assert.Contains(t, md, "  - 返信 (ai): 本文は直しました\n")
+	assert.Contains(t, md, "  - 引き継ぎ (ai): チケットを直す\n")
+
+	var got handler.CommentsResponse
+	require.NoError(t, json.Unmarshal(serve(h, httptest.NewRequest(http.MethodGet, "/api/comments/doc.md", nil)).Body.Bytes(), &got))
+	require.Len(t, got.Comments, 1)
+	require.Len(t, got.Comments[0].Replies, 2)
+	assert.False(t, got.Comments[0].Replies[0].Handoff)
+	assert.True(t, got.Comments[0].Replies[1].Handoff)
+}
+
 // D2: a single-anchor comment's rendered Markdown must not change at all from
 // before #162 — same "見出し(L行)" / snippet block as always (backward compat
 // with `mr review`/`mr comments`, cmd/mr/format.go).

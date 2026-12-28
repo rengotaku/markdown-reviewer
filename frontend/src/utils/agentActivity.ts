@@ -79,11 +79,11 @@ export function sentFingerprints(comments: ReadonlyArray<CommentJSON>): Map<stri
 
 /** The thread ends with the reader, so a reply from the AI is still due (#372).
  *  One whose last word is the AI's — answered during this send or before it —
- *  has nothing left for the AI to write. */
+ *  has nothing left for the AI to write, unless that word only handed the
+ *  comment on (#463). */
 export function awaitsAiReply(c: CommentJSON): boolean {
-  const replies = c.replies ?? [];
-  const last = replies.length > 0 ? replies[replies.length - 1] : c;
-  return !isAiAuthored(last);
+  const last = c.replies?.at(-1);
+  return !isAiAuthored(last ?? c) || last?.handoff === true;
 }
 
 /** The thread has something the AI has not been sent (#424): it is open, it

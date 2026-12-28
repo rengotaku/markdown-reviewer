@@ -61,10 +61,10 @@ func editSpans(placed []placedEdit, i int) (before, after span) {
 // validateEditTargets checks which comment each edit answers (#453). With one
 // reply there is nothing to tell apart, so "for" may be left out; with several,
 // an edit without it would leave every reply claiming every change.
-func validateEditTargets(edits []applyEdit, replies []applyReply) error {
+func validateEditTargets(edits []applyEdit, pending []pendingReply) error {
 	ids := map[string]bool{}
-	for _, r := range replies {
-		ids[r.ID] = true
+	for _, r := range pending {
+		ids[r.id] = true
 	}
 	for i, e := range edits {
 		if len(e.For) == 0 && len(ids) > 1 {
@@ -72,7 +72,7 @@ func validateEditTargets(edits []applyEdit, replies []applyReply) error {
 		}
 		for _, id := range e.For {
 			if !ids[id] {
-				return fmt.Errorf("edits[%d]: for の %q が replies にありません（何も書き込んでいません）", i, id)
+				return fmt.Errorf("edits[%d]: for の %q への返信がありません（何も書き込んでいません）", i, id)
 			}
 		}
 	}

@@ -1566,6 +1566,27 @@ describe("CommentSidePane sent to AI (#366, #424)", () => {
     );
   });
 
+  it("marks a handoff and keeps the thread on the AI's turn (#463)", () => {
+    renderPane({
+      comments: [
+        comment("c1", {
+          replies: [
+            { author: "ai", ai: true, body: "直しました" },
+            { author: "alice", body: "チケットにも書いて" },
+            { author: "ai", ai: true, handoff: true, body: "チケットに書く" },
+          ],
+        }),
+      ],
+      selectedId: "c1",
+    });
+    const reader = screen.getByTestId("comment-reader");
+    const replies = within(reader).getAllByTestId("comment-reply");
+    expect(within(replies[2]).getByTestId("comment-reply-handoff")).toHaveTextContent("引き継ぎ");
+    expect(within(replies[0]).queryByTestId("comment-reply-handoff")).toBeNull();
+    expect(within(replies[1]).queryByTestId("comment-reply-handoff")).toBeNull();
+    expect(screen.getByTestId("comment-row-turn")).toHaveAttribute("data-turn", "ai");
+  });
+
   it("marks a reply added after the send as unsent on the reply itself", () => {
     renderPane({
       comments: [

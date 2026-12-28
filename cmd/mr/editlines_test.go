@@ -82,7 +82,7 @@ func TestApply_ReplyWithoutItsOwnEditHasNoRevision(t *testing.T) {
 func TestApply_RejectsUnclearEditTarget(t *testing.T) {
 	for name, tc := range map[string]struct{ edit, want string }{
 		"missing for with two replies": {`{"old": "Alpha line", "new": "x"}`, "for がありません"},
-		"for names no reply":           {`{"old": "Alpha line", "new": "x", "for": ["c-009"]}`, "replies にありません"},
+		"for names no reply":           {`{"old": "Alpha line", "new": "x", "for": ["c-009"]}`, "への返信がありません"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			abs, _ := setupTwoOpen(t)

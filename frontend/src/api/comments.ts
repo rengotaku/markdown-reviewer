@@ -29,6 +29,8 @@ export interface CommentReply {
   rev_id?: string;
   /** The lines of that edit made for this comment (#453); absent on older data. */
   edit_lines?: EditLines[];
+  /** Passes the comment on instead of answering it (#463): the AI is still due. */
+  handoff?: boolean;
   body: string;
 }
 

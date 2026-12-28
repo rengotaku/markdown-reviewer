@@ -9,6 +9,8 @@
 //	mr brief    <path>   what to answer: the comments waiting for a reply, the
 //	                     text they sit on, what changed since the last read, and
 //	                     the reply command with its ids filled in
+//	mr brief    <path> --json   the same for someone else to answer from: the
+//	                     whole document, instructions, and the answer to fill in
 //	mr comments <path> [--json] [--since ID] [--unanswered]   list comments
 //	mr review   <path> [--all] [--since ID] [--unanswered]    AI-facing Markdown
 //	mr reply    <path> <id> <text> [--author NAME] [--force]  add a threaded reply
@@ -35,11 +37,12 @@
 //
 // --since ID returns only comments numbered after ID (e.g. --since c-008) so a
 // caller can spot what was added since its last look. --unanswered returns only
-// comments whose latest activity is not from the AI (no reply, or the last
-// reply is human) — both catch new top-level comments; --unanswered also catches
-// fresh human replies on existing threads.
+// comments whose latest activity is not an answer from the AI (no reply, or the
+// last reply is human or a handoff) — both catch new top-level comments;
+// --unanswered also catches fresh human replies on existing threads.
 //
-// `mr brief`/`comments`/`review` stamp last_read.json on every successful read
+// `mr brief`/`comments`/`review` (but not `mr brief --json`, which is read by
+// someone else) stamp last_read.json on every successful read
 // (sha + id of the revision holding that body, or of the newest one when none
 // does + timestamp, #322) and print a "本文が変わっています" banner above
 // their normal output whenever the body has drifted
@@ -121,6 +124,8 @@ Usage:
   mr inbox    [--root NAME] [--all]    files with open comments, newest first
   mr brief    <path>                   what to answer: comments waiting for a reply, the text they sit on,
                                        what changed since the last read, and the reply command to fill in
+  mr brief    <path> --json            the same for another model to answer from, with the whole document;
+                                       pass its answer to mr apply
   mr comments <path> [--json] [--since ID] [--unanswered]
   mr review   <path> [--all] [--since ID] [--unanswered]
   mr reply    <path> <id> <text> [--author NAME] [--force]
@@ -155,15 +160,15 @@ attribute block). --occurrence is 0-based. Nothing is written when the anchor
 does not resolve against the body.
 Renderable syntax (mermaid, tables, task lists, ...): see "エディタが描画できる記法" in GET /api/help.
 --since ID: only comments after ID (e.g. --since c-008).
---unanswered: only comments whose latest activity is not from the AI.
+--unanswered: only comments whose latest activity is not an answer from the AI.
 mr apply reads {"edits":[{"old":"..","new":"..","for":["c-001"]}],"replies":[{"id":"c-001","body":".."}]}
 from the file or stdin. Each old must match exactly once; nothing is written
 unless every edit matches and every reply targets an open comment. "for" names
 the comments an edit answers; it is required when there are 2 or more replies.
 "mr apply --help" explains each field.
 
-mr brief/mr comments/mr review record last_read.json on every successful read and
-print a "本文が変わっています" banner when the body drifted since the last
+mr brief/mr comments/mr review record last_read.json on every successful read
+(mr brief --json does not) and print a "本文が変わっています" banner when the body drifted since the last
 one. mr reply/resolve/reopen/apply refuse to write when that drift is detected
 (pass --force to override); mr brief and mr diff show what changed.
 `)

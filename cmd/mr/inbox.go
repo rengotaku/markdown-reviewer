@@ -45,15 +45,16 @@ func commentsSince(comments []reviewstore.Comment, since string) []reviewstore.C
 // unansweredComments returns comments whose latest turn is not the AI's: the
 // comment itself when it has no replies, otherwise its last reply (IsAI). This
 // catches both brand-new human comments and fresh human follow-ups, and leaves
-// out a comment the AI opened itself until a person replies to it.
+// out a comment the AI opened itself until a person replies to it. A handoff is
+// not an answer, so a comment ending in one stays in (#463).
 func unansweredComments(comments []reviewstore.Comment) []reviewstore.Comment {
 	out := make([]reviewstore.Comment, 0, len(comments))
 	for _, c := range comments {
-		lastIsAI := c.IsAI()
+		answered := c.IsAI()
 		if n := len(c.Replies); n > 0 {
-			lastIsAI = c.Replies[n-1].IsAI()
+			answered = c.Replies[n-1].IsAI() && !c.Replies[n-1].Handoff
 		}
-		if !lastIsAI {
+		if !answered {
 			out = append(out, c)
 		}
 	}

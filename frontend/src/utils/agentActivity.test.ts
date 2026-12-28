@@ -170,6 +170,24 @@ describe("awaitsAiReply (#372)", () => {
     expect(awaitsAiReply({ ...base, replies: [{ author: "claude", body: "r" }] })).toBe(true);
     expect(replyCounts([{ ...base, replies: [{ author: "claude", ai: true, body: "r" }] }]).get("c1")).toBe(1);
   });
+
+  it("still waits after a handoff, until someone answers (#463)", () => {
+    const base = { ...comment("c1", []), author: "kishira" };
+    const handoff = { author: "ai", ai: true, handoff: true, body: "調べる" };
+    const answer = { author: "ai", ai: true, body: "調べました" };
+    expect(awaitsAiReply({ ...base, replies: [handoff] })).toBe(true);
+    expect(awaitsAiReply({ ...base, replies: [handoff, answer] })).toBe(false);
+    expect(awaitsAiReply({ ...base, replies: [answer, handoff] })).toBe(true);
+  });
+
+  it("offers a comment handed on after the send for sending again (#463)", () => {
+    const asked = { ...comment("c1", []), author: "kishira" };
+    const sent = new Map([["c1", threadFingerprint(asked)]]);
+    expect(isUnsent(sent, asked)).toBe(false);
+    const handedOn = { ...asked, replies: [{ author: "ai", ai: true, handoff: true, body: "調べる" }] };
+    expect(isUnsent(sent, handedOn)).toBe(true);
+    expect(isAwaitingSentReply(sent, handedOn)).toBe(false);
+  });
 });
 
 describe("agentLabel", () => {

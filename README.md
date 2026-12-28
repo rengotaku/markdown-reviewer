@@ -80,7 +80,7 @@ REVIEW_ROOTS='[{"name":"works","path":"'"$HOME"'/works"},{"name":"notes","path":
 
 ```
 mr inbox    [--root NAME] [--all]                        # open コメントを持つファイル一覧（更新の新しい順）
-mr brief    <path>                                       # 対応が要るコメント・該当箇所の本文・前回からの差分・返し方
+mr brief    <path> [--json]                              # 対応が要るコメント・該当箇所の本文・前回からの差分・返し方（--json: 別のモデルに渡す作業票）
 mr comments <path> [--json] [--since ID] [--unanswered]  # コメント一覧
 mr review   <path> [--all] [--since ID] [--unanswered]   # open コメントを整形 Markdown で表示
 mr reply    <path> <id> <text> [--author NAME]           # スレッド返信（既定 author=ai）
@@ -92,6 +92,15 @@ mr claude   [claude args...]                              # pty ラッパー経�
 ```
 
 パスは絶対 / cwd 相対のどちらでもよい。ルートは `REVIEW_ROOTS` 環境変数、無ければ launchd plist から自動解決する。
+
+`mr brief --json` は、コメントへの対応を、ファイルを開けない別のモデルに任せるための作業票を出す。返答はそのまま `mr apply` に渡せる。本文だけで応えられないコメントは「引き継ぎ」として残り、次の `mr brief` にまた出る。
+
+```zsh
+mr brief doc.md --json |
+  claude -p --model sonnet --system-prompt '作業票の how_to に従い、JSON だけを返す。' \
+    --tools '' --setting-sources '' --strict-mcp-config --disable-slash-commands --no-session-persistence |
+  mr apply doc.md
+```
 
 `mr claude` は claude を pty ラッパー経由で起動し、Web UI の「AI へ送信」を端末エミュレータに依存せず届ける（Linux 向け。macOS の既存 iTerm2 経路も並行して使える）。ラッパーは tty ごとに `$XDG_RUNTIME_DIR/markdown-reviewer/*.sock` を立て、サーバがそこへコマンド文字列と Enter を送る。`claude` を直接起動したセッションには送れず、従来どおりコマンドのコピーにフォールバックする。
 

@@ -42,6 +42,15 @@ func CommentLocation(content string, cm Comment) string {
 	return strings.Join(parts, ", ")
 }
 
+// ReplyKind names a reply in the Markdown renderings: a handoff left the
+// comment unanswered, so it must not read as a reply (#463).
+func ReplyKind(r Reply) string {
+	if r.Handoff {
+		return "引き継ぎ"
+	}
+	return "返信"
+}
+
 // Snippets returns the target snippets across a comment's anchor(s).
 func Snippets(cm Comment) []string {
 	var out []string
