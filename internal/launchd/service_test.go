@@ -65,8 +65,6 @@ func TestInstall_WritesPlistAndLoadsAgent(t *testing.T) {
 	assert.Contains(t, string(content), "<string>/opt/homebrew/bin/markdown-review-server</string>")
 	assert.Contains(t, string(content), "<string>12345</string>")
 	assert.Contains(t, string(content), "<string>/tmp/notes</string>")
-	assert.Contains(t, string(content), "DATABASE_DSN")
-	assert.Contains(t, string(content), ":memory:")
 
 	logDir := filepath.Join(home, "Library", "Logs", "markdown-reviewer")
 	assert.DirExists(t, logDir)

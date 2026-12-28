@@ -282,14 +282,7 @@ func (h *Handler) UpdateComment(c *gin.Context) {
 		return
 	}
 
-	var updated reviewstore.Comment
-	var err error
-	if req.Body != "" {
-		updated, err = reviewstore.UpdateCommentBody(name, rel, id, req.Body)
-	}
-	if err == nil && req.Status != "" {
-		updated, err = reviewstore.UpdateCommentStatus(name, rel, id, req.Status)
-	}
+	updated, err := reviewstore.UpdateComment(name, rel, id, req.Status, req.Body)
 	if err != nil {
 		h.writeCommentErr(c, err)
 		return

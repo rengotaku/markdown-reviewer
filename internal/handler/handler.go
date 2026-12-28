@@ -10,13 +10,11 @@ import (
 	"markdown-reviewer/internal/agent"
 	"markdown-reviewer/internal/events"
 	"markdown-reviewer/internal/files"
-	"markdown-reviewer/internal/service"
 )
 
 type Handler struct {
-	userService *service.UserService
-	roots       *files.Roots
-	hub         *events.Hub
+	roots *files.Roots
+	hub   *events.Hub
 	// ready gates GET /api/events (see SetWatcherReady). nil means "don't
 	// wait" — the historical behavior every existing caller keeps by default.
 	ready <-chan struct{}
@@ -37,12 +35,12 @@ type Handler struct {
 }
 
 // NewHandler builds a Handler. roots may be nil when the files API is not
-// configured (e.g. user-CRUD-only tests); the files endpoints respond with
+// configured; the files endpoints respond with
 // 500 in that case. hub may also be nil (e.g. existing tests that don't
 // exercise SSE); GET /api/events responds with 500 in that case, same
 // pattern as the unconfigured-roots files endpoints.
-func NewHandler(userService *service.UserService, roots *files.Roots, hub *events.Hub) *Handler {
-	return &Handler{userService: userService, roots: roots, hub: hub, agents: agent.New()}
+func NewHandler(roots *files.Roots, hub *events.Hub) *Handler {
+	return &Handler{roots: roots, hub: hub, agents: agent.New()}
 }
 
 // SetWatcherReady wires a file watcher's readiness signal (events.Watcher's
@@ -71,18 +69,6 @@ func (h *Handler) Routes(staticHandler http.Handler) http.Handler {
 
 	r.GET("/health", h.Health)
 
-	apiV1 := r.Group("/api/v1")
-	{
-		users := apiV1.Group("/users")
-		users.GET("", h.ListUsers)
-		users.POST("", h.CreateUser)
-		users.GET("/:id", h.GetUser)
-		users.PUT("/:id", h.UpdateUser)
-		users.DELETE("/:id", h.DeleteUser)
-	}
-
-	// /api/files is intentionally outside /api/v1 because that's how the
-	// parent issue (#1) specified the API surface.
 	api := r.Group("/api")
 	{
 		api.GET("/help", h.Help)

@@ -57,8 +57,10 @@ func SyncExternalEdit(root, relPath, rawContent string) (synced bool, err error)
 		return false, nil
 	}
 	if len(revs) == 0 {
-		_, _, aerr := AppendRevision(root, relPath, externalAuthor, stripped)
-		return false, aerr
+		if _, _, aerr := AppendRevision(root, relPath, externalAuthor, stripped); aerr != nil {
+			return false, aerr
+		}
+		return false, clearAppWrite(dir)
 	}
 	newest := revs[len(revs)-1]
 	if newest.Sha == shortSha(stripped) {
@@ -81,6 +83,11 @@ func SyncExternalEdit(root, relPath, rawContent string) (synced bool, err error)
 		// synced=moved so the partial write is not misreported as "nothing
 		// happened". The next call retries the append (sha still drifts).
 		return moved, aerr
+	}
+	// The file has moved on from our own last write. Forget it, so that an
+	// external edit back to that same content is recorded too.
+	if cerr := clearAppWrite(dir); cerr != nil {
+		return true, cerr
 	}
 	return true, nil
 }

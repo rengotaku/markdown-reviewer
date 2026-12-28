@@ -207,14 +207,20 @@ func UpdateCommentStatus(root, relPath, id, status string) (Comment, error) {
 	})
 }
 
-// UpdateCommentBody replaces a comment's body text. A resolved comment is
-// read-only: ErrCommentResolved is returned until it is reopened.
-func UpdateCommentBody(root, relPath, id, body string) (Comment, error) {
+// UpdateComment sets a comment's status and/or body in one write; an empty
+// value leaves that field alone. A resolved comment's body is read-only
+// (ErrCommentResolved) unless the same update reopens it.
+func UpdateComment(root, relPath, id, status, body string) (Comment, error) {
 	return mutateComment(root, relPath, id, func(c *Comment) error {
-		if c.Status == StatusResolved {
-			return ErrCommentResolved
+		if body != "" {
+			if c.Status == StatusResolved && status != StatusOpen {
+				return ErrCommentResolved
+			}
+			c.Body = body
 		}
-		c.Body = body
+		if status != "" {
+			c.Status = status
+		}
 		return nil
 	})
 }

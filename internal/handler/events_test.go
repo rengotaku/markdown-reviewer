@@ -14,9 +14,6 @@ import (
 
 	"markdown-reviewer/internal/events"
 	"markdown-reviewer/internal/handler"
-	"markdown-reviewer/internal/repository"
-	"markdown-reviewer/internal/service"
-	"markdown-reviewer/internal/testutil"
 )
 
 func TestEvents_NoHub_Returns500(t *testing.T) {
@@ -29,10 +26,8 @@ func TestEvents_NoHub_Returns500(t *testing.T) {
 
 func TestEvents_StreamsBroadcastAsSSE(t *testing.T) {
 	t.Parallel()
-	repo := repository.NewUserRepository(testutil.NewTestDB(t))
-	svc := service.NewUserService(repo)
 	hub := events.NewHub()
-	h := handler.NewHandler(svc, nil, hub)
+	h := handler.NewHandler(nil, hub)
 
 	// httptest.NewServer is required (rather than the ResponseRecorder
 	// `serve` helper used elsewhere) because a ResponseRecorder never
@@ -86,10 +81,8 @@ func TestEvents_StreamsBroadcastAsSSE(t *testing.T) {
 // prove the connection survives past it.
 func TestEvents_SurvivesServerWriteTimeout(t *testing.T) {
 	t.Parallel()
-	repo := repository.NewUserRepository(testutil.NewTestDB(t))
-	svc := service.NewUserService(repo)
 	hub := events.NewHub()
-	h := handler.NewHandler(svc, nil, hub)
+	h := handler.NewHandler(nil, hub)
 
 	// httptest.NewUnstartedServer (rather than NewServer) so the test can
 	// set Config.WriteTimeout before the listener starts accepting — this
@@ -135,10 +128,8 @@ func TestEvents_SurvivesServerWriteTimeout(t *testing.T) {
 
 func TestEvents_UnsubscribesOnClientDisconnect(t *testing.T) {
 	t.Parallel()
-	repo := repository.NewUserRepository(testutil.NewTestDB(t))
-	svc := service.NewUserService(repo)
 	hub := events.NewHub()
-	h := handler.NewHandler(svc, nil, hub)
+	h := handler.NewHandler(nil, hub)
 
 	srv := httptest.NewServer(h.Routes(http.NotFoundHandler()))
 	defer srv.Close()
@@ -168,10 +159,8 @@ func TestEvents_UnsubscribesOnClientDisconnect(t *testing.T) {
 // trusting a not-yet-live SSE stream.
 func TestEvents_WaitsForWatcherReady(t *testing.T) {
 	t.Parallel()
-	repo := repository.NewUserRepository(testutil.NewTestDB(t))
-	svc := service.NewUserService(repo)
 	hub := events.NewHub()
-	h := handler.NewHandler(svc, nil, hub)
+	h := handler.NewHandler(nil, hub)
 
 	ready := make(chan struct{})
 	h.SetWatcherReady(ready)
@@ -228,10 +217,8 @@ func TestEvents_WaitsForWatcherReady(t *testing.T) {
 // writing anything), rather than blocking forever.
 func TestEvents_ReadyGate_CanceledBeforeReady_NoResponse(t *testing.T) {
 	t.Parallel()
-	repo := repository.NewUserRepository(testutil.NewTestDB(t))
-	svc := service.NewUserService(repo)
 	hub := events.NewHub()
-	h := handler.NewHandler(svc, nil, hub)
+	h := handler.NewHandler(nil, hub)
 
 	// Never closed — the request must be canceled while still waiting.
 	ready := make(chan struct{})

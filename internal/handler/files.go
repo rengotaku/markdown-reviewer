@@ -593,6 +593,11 @@ func (h *Handler) resolveRequest(c *gin.Context) (full, rel, name string, ok boo
 		}
 		return "", "", "", false
 	}
+	// A .md symlink may point at another kind of file inside the root.
+	if !strings.EqualFold(filepath.Ext(full), markdownExt) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "only .md files supported"})
+		return "", "", "", false
+	}
 	return full, filepath.ToSlash(rel), name, true
 }
 

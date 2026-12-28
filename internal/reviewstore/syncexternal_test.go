@@ -296,3 +296,27 @@ func TestSyncExternalEdit_ExternalAfterAppWrite_Snapshots(t *testing.T) {
 		t.Errorf("author = %q, want external", revs[0].Author)
 	}
 }
+
+// Going back to our own last write from outside is an external edit too, once
+// a different external edit has been recorded in between.
+func TestSyncExternalEdit_ExternalRevertToAppWrite_Snapshots(t *testing.T) {
+	root, rel := setupSyncStore(t)
+	ours := "# doc\n\nsaved by the editor\n"
+	theirs := "# doc\n\nrewritten outside\n"
+	if err := RecordAppWrite(root, rel, ours); err != nil {
+		t.Fatalf("record app write: %v", err)
+	}
+	for _, body := range []string{ours, theirs, ours, theirs, ours} {
+		if _, err := SyncExternalEdit(root, rel, body); err != nil {
+			t.Fatalf("sync: %v", err)
+		}
+	}
+	revs, err := ListRevisions(root, rel)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	// The first body is our own write; each later one is an external edit.
+	if len(revs) != 4 {
+		t.Fatalf("revisions = %d, want 4", len(revs))
+	}
+}

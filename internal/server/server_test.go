@@ -14,11 +14,9 @@ import (
 // nil after ctx is canceled and the HTTP server has drained.
 //
 // PORT=0 lets the kernel pick an unused port so parallel test runs and busy
-// CI hosts don't fight over :8080. DATABASE_DSN=:memory: avoids leaving an
-// app.db file in the working directory.
+// CI hosts don't fight over :8080.
 func TestRun_ShutsDownOnCtxCancel(t *testing.T) {
 	t.Setenv("PORT", "0")
-	t.Setenv("DATABASE_DSN", ":memory:")
 	t.Setenv("SHUTDOWN_TIMEOUT", "2s")
 	// Run persists agent registrations under the reviewer storage root (#362);
 	// keep that out of the real user config dir.
