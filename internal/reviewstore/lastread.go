@@ -54,9 +54,8 @@ func ReadLastRead(root, relPath string) (LastRead, bool, error) {
 }
 
 // RecordLastRead stamps last_read.json with the hint-stripped short sha of
-// what an AI-facing read command just loaded (strippedSha) and the newest
-// revision id known at that moment (revID, empty when the file has no
-// history yet). No-op for a draft (un-ingested) file, mirroring
+// what an AI-facing read command just loaded (strippedSha) and the id of the
+// revision holding it (revID, empty when the file has no history yet). No-op for a draft (un-ingested) file, mirroring
 // AppendRevision — there is no review state to guard once ingested review
 // state does not exist.
 func RecordLastRead(root, relPath, strippedSha, revID string) error {

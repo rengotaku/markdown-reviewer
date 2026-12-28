@@ -52,7 +52,7 @@ mr open     <path> [<extra-path>...] [--comment ID] [--print [--replace-slot]]  
 - 対応のしかたと、パスとコメント ID を埋めた `mr apply` の雛形
 
 全体は 9,000 字ほどに収める。Claude Code の hook の出力は、1 万字を超えると先頭の 2KB しか文脈に入らないため。
-コメントの本文は省かない。読み終えると、`mr comments` と同じく `last_read` を記録する。
+コメントの本文は省かない。コメントが多くて収まらないときは初めの分だけを載せ、残りは、返信した後の `mr brief` で出す。読み終えると、`mr comments` と同じく `last_read` を記録する。
 
 ### `mr apply`（本文の修正と返信をまとめる）
 

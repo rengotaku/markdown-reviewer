@@ -15,10 +15,12 @@ import (
 // Sizes in characters. Claude Code keeps only the first 2KB of a hook's output
 // once it passes 10,000 characters, which is how the newest comments of long
 // reviews went unseen (#458). briefLimit stays below that, with room for the
-// hook's own line and the list of places that did not fit. Comments are never
-// shortened; the quoted text gives way to them.
+// hook's own line. Comments are never shortened: the quoted text gives way to
+// them, and comments past briefListLimit wait for the next `mr brief`. What is
+// left between the two limits holds the list of places that did not fit.
 const (
 	briefLimit        = 9000
+	briefListLimit    = 8500
 	briefDiffLimit    = 2000
 	briefTextLimit    = 6000
 	briefSectionLimit = 1500
@@ -40,7 +42,11 @@ func cmdBrief(args []string) error {
 	}
 	var banner strings.Builder
 	printDriftBanner(&banner, root, rel, abs, comments, content, briefDiffLimit)
-	_, _ = fmt.Fprint(os.Stdout, renderBrief(rel, abs, content, banner.String(), comments))
+	// Only a brief that got out counts as read: one that did not must report
+	// the same change next time.
+	if _, err = fmt.Fprint(os.Stdout, renderBrief(rel, abs, content, banner.String(), comments)); err != nil {
+		return err
+	}
 	recordLastReadWarn(root, rel, content)
 	return nil
 }
@@ -62,22 +68,37 @@ func renderBrief(rel, abs, content, banner string, comments []reviewstore.Commen
 	} else {
 		fmt.Fprintf(&b, "対応が要るコメント: %d 件（ほかに%s。こちらは mr comments で見られる）\n", len(waiting), others)
 	}
+	listed, ids := briefComments(content, abs, waiting, briefListLimit-utf8.RuneCountInString(b.String()+banner))
+	if rest := len(waiting) - len(ids); rest > 0 {
+		fmt.Fprintf(&b, "長くなるため、初めの %d 件だけを載せた。残りの %d 件は、返信した後に mr brief をもう一度実行すると出る。\n", len(ids), rest)
+	}
 	if banner != "" {
 		b.WriteString("\n" + banner)
 	}
 	if len(waiting) == 0 {
 		return b.String()
 	}
-	b.WriteString("\n")
-	ids := make([]string, len(waiting))
-	for i, c := range waiting {
-		ids[i] = c.ID
-		renderComment(&b, content, c)
-	}
+	b.WriteString("\n" + listed)
 	howTo := briefHowTo(abs, ids)
-	budget := briefLimit - utf8.RuneCountInString(b.String()) - utf8.RuneCountInString(howTo)
-	b.WriteString(briefText(content, waiting, min(budget, briefTextLimit)))
+	budget := briefLimit - utf8.RuneCountInString(b.String()+howTo)
+	b.WriteString(briefText(content, waiting[:len(ids)], min(budget, briefTextLimit)))
 	return b.String() + howTo
+}
+
+// briefComments renders the comments that fit limit together with the reply
+// command for them, oldest first. The first one is there whatever its length.
+func briefComments(content, abs string, waiting []reviewstore.Comment, limit int) (listed string, ids []string) {
+	for _, c := range waiting {
+		var b strings.Builder
+		b.WriteString(listed)
+		renderComment(&b, content, c)
+		next := append(slices.Clip(ids), c.ID)
+		if len(ids) > 0 && utf8.RuneCountInString(b.String()+briefHowTo(abs, next)) > limit {
+			break
+		}
+		listed, ids = b.String(), next
+	}
+	return listed, ids
 }
 
 // briefText quotes the raw Markdown the comments sit on, so an edit's `old` can

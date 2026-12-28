@@ -271,9 +271,10 @@ func writeImpacted(b *strings.Builder, impacted []impactedComment) {
 // (and its banner) is complete, never before, so the banner always compares
 // against the *previous* read's baseline.
 func recordLastRead(root, rel, content string) error {
-	stripped := reviewstore.StripAIHint(content)
-	sha := reviewstore.ShortSha(stripped)
-	revID, _, err := reviewstore.NewestRevisionID(root, rel)
+	sha := reviewstore.ShortSha(reviewstore.StripAIHint(content))
+	// Not simply the newest revision: a save that landed after content was read
+	// would become the base of the next diff, which then could not show it.
+	revID, err := reviewstore.RevisionIDOf(root, rel, sha)
 	if err != nil {
 		return err
 	}

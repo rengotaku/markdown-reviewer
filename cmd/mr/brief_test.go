@@ -217,6 +217,86 @@ func TestBrief_StaysWithinTheHookLimit(t *testing.T) {
 	}
 }
 
+// Comments too many for one output come up in turns: replying takes a comment
+// off the list, so running `mr brief` again shows the next ones.
+func TestBrief_TooManyCommentsComeUpInTurns(t *testing.T) {
+	const total = 100
+	var body strings.Builder
+	comments := make([]reviewstore.Comment, total)
+	for i := range comments {
+		mark := fmt.Sprintf("目印%03d %s", i+1, strings.Repeat("い", 40))
+		fmt.Fprintf(&body, "## 節%03d\n\n%s\n\n", i+1, mark)
+		comments[i] = onText(fmt.Sprintf("c-%03d", i+1), mark, strings.Repeat("う", 60))
+	}
+	abs, rel := setupBrief(t, body.String(), comments...)
+	idRe := regexp.MustCompile(`"id": "(c-\d+)"`)
+	seen := 0
+	for turn := 1; seen < total; turn++ {
+		out := runBrief(t, abs)
+		if n := utf8.RuneCountInString(out); n > 9800 {
+			t.Fatalf("turn %d is %d characters, want at most 9800", turn, n)
+		}
+		ids := idRe.FindAllStringSubmatch(out, -1)
+		if len(ids) == 0 {
+			t.Fatalf("turn %d offers no comment to answer", turn)
+		}
+		rest := total - seen - len(ids)
+		notice := fmt.Sprintf("残りの %d 件は、返信した後に mr brief をもう一度実行すると出る", rest)
+		if got := strings.Contains(string([]rune(out)[:300]), notice); got != (rest > 0) {
+			t.Errorf("turn %d: notice near the top = %v with %d left", turn, got, rest)
+		}
+		for _, id := range ids {
+			seen++
+			if want := fmt.Sprintf("c-%03d", seen); id[1] != want || !strings.Contains(out, "## "+want+" ") {
+				t.Fatalf("turn %d: got %s, want %s listed and in the reply command", turn, id[1], want)
+			}
+			if _, err := reviewstore.AddReply("works", rel, id[1], reviewstore.Reply{Author: "ai", AI: true, Body: "直しました"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// A brief nobody received must not count as read, or the change it reported
+// would never come up again.
+func TestBrief_FailedOutputLeavesTheChangeUnread(t *testing.T) {
+	abs, _ := setupBrief(t, briefBody, onText("c-001", "更新は手動。", "自動にして"))
+	runBrief(t, abs)
+	if err := os.WriteFile(abs, []byte(briefBody+"\n追記した行。\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	readOnly, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = readOnly.Close() }()
+	stdout := os.Stdout
+	os.Stdout = readOnly
+	err = cmdBrief([]string{abs})
+	os.Stdout = stdout
+	if err == nil {
+		t.Error("a failed write must be reported")
+	}
+	wantIn(t, runBrief(t, abs), "本文が変わっています", "+追記した行。")
+}
+
+// A save from the screen can land after the body was read and before the read
+// is recorded. The next brief has to show it.
+func TestBrief_ShowsASaveThatLandedDuringTheRead(t *testing.T) {
+	abs, rel := setupBrief(t, briefBody, onText("c-001", "更新は手動。", "自動にして"))
+	saved := briefBody + "\n画面で足した行。\n"
+	if err := os.WriteFile(abs, []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := reviewstore.AppendRevision("works", rel, "human", saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordLastRead("works", rel, briefBody); err != nil {
+		t.Fatal(err)
+	}
+	wantIn(t, runBrief(t, abs), "本文が変わっています", "+画面で足した行。")
+}
+
 func TestBrief_CommentsWithoutALine(t *testing.T) {
 	abs, _ := setupBrief(t, briefBody,
 		reviewstore.Comment{ID: "c-001", Scope: "global", Body: "全体を短く", Status: reviewstore.StatusOpen},
