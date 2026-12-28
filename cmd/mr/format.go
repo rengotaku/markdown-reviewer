@@ -45,7 +45,7 @@ func renderComment(w io.Writer, content string, cm reviewstore.Comment) {
 		if who == "" {
 			who = "?"
 		}
-		_, _ = fmt.Fprintf(w, "  - 返信 (%s): %s\n", who, rep.Body)
+		_, _ = fmt.Fprintf(w, "  - %s (%s): %s\n", reviewstore.ReplyKind(rep), who, rep.Body)
 	}
 	_, _ = fmt.Fprintln(w)
 }

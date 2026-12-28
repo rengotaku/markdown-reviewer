@@ -37,7 +37,7 @@ CLI(推奨):  mr brief <このファイルのパス>   # 対応が要るコメ�
 
 ```
 mr inbox    [--root NAME] [--all]                        # open コメントを持つファイル一覧
-mr brief    <path>                                       # 対応が要るコメント・該当箇所の本文・前回からの差分・返し方
+mr brief    <path> [--json]                              # 対応が要るコメント・該当箇所の本文・前回からの差分・返し方（--json: 別のモデルに渡す作業票）
 mr comments <path> [--json] [--since ID] [--unanswered]  # コメント一覧
 mr review   <path> [--all] [--since ID] [--unanswered]   # open コメントを整形 Markdown で
 mr reply    <path> <id> <text> [--author NAME] [--force] # スレッド返信（既定 author=ai）
@@ -54,7 +54,7 @@ mr diff     <path> [--since ID] [--since-last-read]       # 前回 mr で読ん�
 
 パスは絶対 / cwd 相対のどちらでもよい。サーバ未起動でも動作する（`mr open` の URL 出力も同様。ブラウザで開くにはサーバが必要）。`mr open` に設定済み root のディレクトリ（例: `~/code/<repo>`）を渡すと `/{root}` を開き、ファイル未選択のままその root のツリーを表示する。
 
-`mr brief` / `mr comments` / `mr review` は読み取りに成功するたびに `last_read`（本文の sha・その本文を持つ revision（履歴に無ければ最新のもの）・時刻）を記録し、前回の `last_read` から本文が変わっていれば冒頭に変更バナーを出す（変わっていなければ何も出さない）。バナーの「影響」に載るのは、アンカーが解決できなくなったコメント（位置不明）と、アンカー先の行そのものが書き換わったコメント（アンカー行が変更）だけで、単に位置がずれただけのコメントは載らない。`mr reply` / `mr resolve` / `mr reopen` は、`last_read` を記録した後に本文が変わっていると exit 1 で止まる（`mr brief <path>` で差分ごと読み直すか、意図的に無視する場合のみ `--force` を付ける）。
+`mr brief`（`--json` を除く） / `mr comments` / `mr review` は読み取りに成功するたびに `last_read`（本文の sha・その本文を持つ revision（履歴に無ければ最新のもの）・時刻）を記録し、前回の `last_read` から本文が変わっていれば冒頭に変更バナーを出す（変わっていなければ何も出さない）。バナーの「影響」に載るのは、アンカーが解決できなくなったコメント（位置不明）と、アンカー先の行そのものが書き換わったコメント（アンカー行が変更）だけで、単に位置がずれただけのコメントは載らない。`mr reply` / `mr resolve` / `mr reopen` は、`last_read` を記録した後に本文が変わっていると exit 1 で止まる（`mr brief <path>` で差分ごと読み直すか、意図的に無視する場合のみ `--force` を付ける）。
 
 人間に「この画面を見てほしい」と伝えるときは `mr open <path> --print` の URL を貼る（deeplink を手で組まない）。特定のコメント1件を指したいときは `mr open <path> --comment <id> --print` で、そのコメントへ自動スクロールするリンクを貼れる（`id` は `mr comments <path> --json` で確認できる）。指定した `id` がそのファイルに存在しない場合はエラーになる。
 

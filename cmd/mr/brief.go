@@ -26,19 +26,22 @@ const (
 	briefSectionLimit = 1500
 )
 
-// cmdBrief implements `mr brief <path>`: what it takes to answer the comments
+// cmdBrief implements `mr brief <path> [--json]`: what it takes to answer the comments
 // waiting for a reply, in one read (#458). `mr comments` lists every comment
 // ever made, so its output keeps growing with those already dealt with, and
 // answering still took more calls to read the text, the diff and the input
 // format of `mr apply` — each of which resends the session's whole context.
 func cmdBrief(args []string) error {
-	pos, _ := parseArgs(args)
+	pos, flags := parseArgs(args)
 	if len(pos) != 1 {
-		return fmt.Errorf("usage: mr brief <path>")
+		return fmt.Errorf("usage: mr brief <path> [--json]")
 	}
 	root, rel, abs, content, comments, err := readForReview(pos[0])
 	if err != nil {
 		return err
+	}
+	if flags["json"] != "" {
+		return printPacket(abs, content, comments)
 	}
 	var banner strings.Builder
 	printDriftBanner(&banner, root, rel, abs, comments, content, briefDiffLimit)
@@ -68,6 +71,9 @@ func renderBrief(rel, abs, content, banner string, comments []reviewstore.Commen
 	} else {
 		fmt.Fprintf(&b, "対応が要るコメント: %d 件（ほかに%s。こちらは mr comments で見られる）\n", len(waiting), others)
 	}
+	if n := handedOn(waiting); n > 0 {
+		fmt.Fprintf(&b, "うち %d 件は、別の担当が応えられずに引き継いだもの。「引き継ぎ」に書いてあることを調べるか済ませてから返信する。\n", n)
+	}
 	listed, ids := briefComments(content, abs, waiting, briefListLimit-utf8.RuneCountInString(b.String()+banner))
 	if rest := len(waiting) - len(ids); rest > 0 {
 		fmt.Fprintf(&b, "長くなるため、初めの %d 件だけを載せた。残りの %d 件は、返信した後に mr brief をもう一度実行すると出る。\n", len(ids), rest)
@@ -83,6 +89,17 @@ func renderBrief(rel, abs, content, banner string, comments []reviewstore.Commen
 	budget := briefLimit - utf8.RuneCountInString(b.String()+howTo)
 	b.WriteString(briefText(content, waiting[:len(ids)], min(budget, briefTextLimit)))
 	return b.String() + howTo
+}
+
+// handedOn counts the comments whose last word is a handoff (#463).
+func handedOn(waiting []reviewstore.Comment) int {
+	n := 0
+	for _, c := range waiting {
+		if len(c.Replies) > 0 && c.Replies[len(c.Replies)-1].Handoff {
+			n++
+		}
+	}
+	return n
 }
 
 // briefComments renders the comments that fit limit together with the reply

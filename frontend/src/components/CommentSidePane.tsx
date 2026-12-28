@@ -59,6 +59,7 @@ import { AI_TURN_ATTR, QuoteSelectionButton } from "./thread/QuoteSelectionButto
 import { ThreadComposer } from "./thread/ThreadComposer";
 import { NewCommentDraft, type NewCommentDraftProps } from "./thread/NewCommentDraft";
 import { AiWaitingIndicator } from "./thread/AiWaitingIndicator";
+import { HandoffChip } from "./thread/HandoffChip";
 import { UnsentChip } from "./thread/UnsentChip";
 import { useUIStore } from "@/hooks/useUIStore";
 import { insertQuote } from "@/utils/quoteReply";
@@ -2206,6 +2207,7 @@ function ReplyRow({
         time={turn === undefined ? undefined : formatTurnTime(r.ts, r.date)}
         testid={headerTestid}
       >
+        {r.handoff && <HandoffChip />}
         {unsent && <UnsentChip testid="comment-reply-unsent" />}
         {!editOpen && (
           <>

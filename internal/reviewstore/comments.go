@@ -96,6 +96,10 @@ type Reply struct {
 	// AI marks a reply written by an AI agent, independent of the display
 	// name in Author (#441).
 	AI bool `json:"ai,omitempty"`
+	// Handoff marks a reply that passes the comment on instead of answering it
+	// (#463): the body says what is left to look up or do, and the comment
+	// still waits for an answer.
+	Handoff bool `json:"handoff,omitempty"`
 }
 
 // Comment is one review note stored in review.json. Anchor is nil for global
