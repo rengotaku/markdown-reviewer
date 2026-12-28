@@ -28,8 +28,8 @@ const (
 
 // cmdBrief implements `mr brief <path>`: what it takes to answer the comments
 // waiting for a reply, in one read (#458). `mr comments` lists every comment
-// ever made, so on a long review most of its output was already dealt with,
-// and answering still took more calls to read the text, the diff and the input
+// ever made, so its output keeps growing with those already dealt with, and
+// answering still took more calls to read the text, the diff and the input
 // format of `mr apply` — each of which resends the session's whole context.
 func cmdBrief(args []string) error {
 	pos, _ := parseArgs(args)
