@@ -177,7 +177,7 @@ function collectTableRows(tokens: Tokens, openIndex: number, out: BlockRange[]):
  * unit always comes after the one containing it, so letting later ranges
  * overwrite earlier ones leaves each line with its innermost unit.
  */
-function lineOwners(ranges: BlockRange[]): Int32Array {
+export function lineOwners(ranges: BlockRange[]): Int32Array {
   const lineCount = ranges.reduce((max, r) => Math.max(max, r.end), 0);
   const owners = new Int32Array(lineCount).fill(-1);
   ranges.forEach((r, index) => owners.fill(index, r.start, r.end));

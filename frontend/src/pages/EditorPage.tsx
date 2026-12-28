@@ -65,6 +65,7 @@ import { useUIStore } from "@/hooks/useUIStore";
 import { useHoverPanel } from "@/hooks/useHoverPanel";
 import { useThreadFocusLayout, NORMAL_PANE_WIDTH } from "@/hooks/useThreadFocusLayout";
 import { useEditorInstance } from "@/hooks/useEditorInstance";
+import { ThreadEditContext, useThreadEdit } from "@/hooks/useThreadEdit";
 import { useCommentAuthor } from "@/hooks/useCommentAuthor";
 import { useActiveRoot, OPEN_PARAM } from "@/hooks/useActiveRoot";
 import { useQueryClient } from "@tanstack/react-query";
@@ -1132,6 +1133,25 @@ export function EditorPage() {
     if (!editor || editor.isDestroyed) return;
     editor.commands.setDiffGutter(diffGutterPayload);
   }, [editor, diffGutterPayload]);
+
+  // #453: what the open thread's AI reply changed, shown in the text. Only
+  // while the thread can be read; a new-comment draft hides it.
+  const savedMarkdown = activeFile?.savedMarkdown ?? "";
+  const markdown = activeFile?.markdown ?? "";
+  const liveText = useMemo(() => stripHint(markdown), [markdown]);
+  const hintLines =
+    savedMarkdown.slice(0, savedMarkdown.length - stripHint(savedMarkdown).length).split("\n").length - 1;
+  const { threadEdit, reveal: revealEdit } = useThreadEdit({
+    editor,
+    comment:
+      isCommentPaneOpen && newDraft === null
+        ? (comments.find((c) => c.id === railSelectedId) ?? null)
+        : null,
+    comments,
+    path: activePath,
+    root: activeFileRoot,
+    text: liveText,
+  });
 
   // Line numbers for the left gutter (#234). Computed from the file as saved
   // (not the in-flight buffer) for the same reason the diff gutter is: the
@@ -3764,50 +3784,57 @@ export function EditorPage() {
           flexDirection: "column",
         }}
       >
-        <CommentSidePane
-          root={activeFileRoot}
-          filePath={activePath}
-          comments={comments}
-          reviewActive={reviewActive}
-          onRefresh={refreshComments}
-          onClose={() => {
-            paneFocusRef.current = "comment-pane-open";
-            setCommentPaneOpen(false);
-          }}
-          canAddComment={canAddComment}
-          onAddComment={handleAddCommentClick}
-          onAddGlobal={handleAddGlobalClick}
-          onDelete={handleDeleteComment}
-          onResolveToggle={handleResolveToggle}
-          onReply={handleReplyComment}
-          onEdit={handleEditComment}
-          onEditReply={handleEditReply}
-          onDeleteReply={handleDeleteReply}
-          onJump={handleJumpToComment}
-          onSelect={handleSelectCommentCard}
-          selectedId={railSelectedId}
-          revealRequest={revealRequest}
-          unresolvedIds={unresolvedIds}
-          agentNewReplies={agentActivity.newReplies}
-          agentSentIds={agentActivity.sentIds}
-          agentSentAt={agentActivity.sentAt}
-          newComment={
-            newDraft
-              ? {
-                  id: newDraft.id,
-                  snippet: newDraft.snippet,
-                  heading: newDraft.heading,
-                  onDraftChange: (v) => {
-                    newDraftBodyRef.current = v;
-                  },
-                  getInitialBody: () => newDraftBodyRef.current,
-                  saving: draftSavingId === newDraft.id,
-                  onSubmit: (b) => void handleDraftSubmit(b),
-                  onCancel: () => void handleDraftCancel(),
-                }
-              : null
-          }
-        />
+        <ThreadEditContext.Provider value={threadEdit}>
+          <CommentSidePane
+            root={activeFileRoot}
+            filePath={activePath}
+            comments={comments}
+            reviewActive={reviewActive}
+            onRefresh={refreshComments}
+            onClose={() => {
+              paneFocusRef.current = "comment-pane-open";
+              setCommentPaneOpen(false);
+            }}
+            canAddComment={canAddComment}
+            onAddComment={handleAddCommentClick}
+            onAddGlobal={handleAddGlobalClick}
+            onDelete={handleDeleteComment}
+            onResolveToggle={handleResolveToggle}
+            onReply={handleReplyComment}
+            onEdit={handleEditComment}
+            onEditReply={handleEditReply}
+            onDeleteReply={handleDeleteReply}
+            onJump={(id) => {
+              if (threadEdit?.commentId === id && threadEdit.placed > 0) revealEdit();
+              else handleJumpToComment(id);
+            }}
+            onSelect={handleSelectCommentCard}
+            selectedId={railSelectedId}
+            revealRequest={revealRequest}
+            unresolvedIds={unresolvedIds}
+            hintLines={hintLines}
+            active={isCommentPaneOpen}
+            agentNewReplies={agentActivity.newReplies}
+            agentSentIds={agentActivity.sentIds}
+            agentSentAt={agentActivity.sentAt}
+            newComment={
+              newDraft
+                ? {
+                    id: newDraft.id,
+                    snippet: newDraft.snippet,
+                    heading: newDraft.heading,
+                    onDraftChange: (v) => {
+                      newDraftBodyRef.current = v;
+                    },
+                    getInitialBody: () => newDraftBodyRef.current,
+                    saving: draftSavingId === newDraft.id,
+                    onSubmit: (b) => void handleDraftSubmit(b),
+                    onCancel: () => void handleDraftCancel(),
+                  }
+                : null
+            }
+          />
+        </ThreadEditContext.Provider>
       </Box>
 
       {menuOpen && menuAnchor && (

@@ -28,6 +28,10 @@ export const MAX_CACHE_ENTRIES = 20;
 
 const lineCount = (text: string) => text.split("\n").length;
 
+/** Whether a line diff of the two would take too long while a thread opens. */
+export const tooLargeToDiff = (a: string, b: string) =>
+  lineCount(a) * lineCount(b) > MAX_DIFF_CELLS;
+
 const cache = new Map<string, Promise<RevisionChange>>();
 
 async function load(path: string, revId: string, root?: string): Promise<RevisionChange> {
@@ -45,10 +49,9 @@ async function load(path: string, revId: string, root?: string): Promise<Revisio
     prev,
     oldText: oldRev.content,
     newText: newRev.content,
-    hunks:
-      lineCount(oldRev.content) * lineCount(newRev.content) > MAX_DIFF_CELLS
-        ? null
-        : countHunks(lineDiff(oldRev.content, newRev.content)),
+    hunks: tooLargeToDiff(oldRev.content, newRev.content)
+      ? null
+      : countHunks(lineDiff(oldRev.content, newRev.content)),
   };
 }
 

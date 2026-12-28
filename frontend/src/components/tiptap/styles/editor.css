@@ -553,6 +553,84 @@
   outline-offset: 1px;
 }
 
+/* --- What the open thread's AI reply changed (#453) -----------------------
+   The old text (a widget, not document content) in red right above the new
+   text in green, the characters that differ darker. Same hues as DiffView.
+   The bar at the left is the change being looked at. */
+.ProseMirror .ai-edit-del {
+  background-color: rgba(248, 81, 73, 0.12);
+  color: #8b2c26;
+  text-decoration: line-through;
+  text-decoration-color: rgba(139, 44, 38, 0.55);
+  border-radius: 3px;
+  /* Shown for reading only: a link in it must not be followed. */
+  pointer-events: none;
+  user-select: none;
+}
+
+.ProseMirror div.ai-edit-del {
+  padding: 2px 6px;
+  margin: 0 -6px 2px;
+}
+
+.ProseMirror .ai-edit-del p {
+  margin: 0;
+}
+
+.ProseMirror .ai-edit-del-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.875em;
+  white-space: pre-wrap;
+}
+
+.ProseMirror :is(.ai-edit-del-h1, .ai-edit-del-h2, .ai-edit-del-h3) {
+  font-weight: 700;
+  font-size: 1.25em;
+}
+
+.ProseMirror .ai-edit-add {
+  background-color: rgba(46, 160, 67, 0.12);
+  border-radius: 3px;
+}
+
+/* The padding is taken back by the margin, so the text does not move. */
+.ProseMirror > p.ai-edit-add {
+  padding-left: 6px;
+  padding-right: 6px;
+  margin-left: -6px;
+  margin-right: -6px;
+  /* Keeps the gutter's dot and line number in their column. */
+  --block-border-left: -6px;
+}
+
+.ProseMirror .ai-edit-char {
+  background-color: rgba(46, 160, 67, 0.32);
+  border-radius: 2px;
+}
+
+.ProseMirror .ai-edit-del.is-current {
+  box-shadow: -3px 0 0 #d32f2f;
+}
+
+.ProseMirror .ai-edit-add.is-current {
+  box-shadow: -3px 0 0 #2e7d32;
+}
+
+/* The comment's own yellow would hide which characters changed. */
+.ProseMirror .ai-edit-add .comment-mark.is-active {
+  border-bottom-color: transparent;
+  box-shadow: none;
+}
+
+/* One span can be both: the changed characters keep their green. */
+.ProseMirror .ai-edit-add .comment-mark.is-active:not(.ai-edit-char) {
+  background-color: transparent;
+}
+
+.ProseMirror .ai-edit-add .comment-mark.is-active.ai-edit-char {
+  background-color: rgba(46, 160, 67, 0.32);
+}
+
 /* --- Diff gutter (#121, dot restyle #131) --------------------------------
    A small colored dot at the top-left of every top-level block that differs
    from the latest revision (green = added, blue = modified), with a short red

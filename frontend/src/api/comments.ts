@@ -27,7 +27,16 @@ export interface CommentReply {
   ts?: string;
   /** Revision id `mr apply` created with this reply (body edit); absent otherwise. */
   rev_id?: string;
+  /** The lines of that edit made for this comment (#453); absent on older data. */
+  edit_lines?: EditLines[];
   body: string;
+}
+
+/** Lines (1-based, inclusive) one edit changed: `old` in the text before the
+ *  revision, `new` in the revision. Only removed: no `new`; only added: no `old`. */
+export interface EditLines {
+  old?: [number, number];
+  new?: [number, number];
 }
 
 /** Resolved on-disk location of an anchored comment (null = global/orphan). */

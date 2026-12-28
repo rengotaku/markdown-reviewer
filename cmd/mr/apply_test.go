@@ -278,7 +278,7 @@ func TestApply_SnapshotsWebUISaveBeforeOverwriting(t *testing.T) {
 // positions 0, 1 and 2 all match, so the edit is ambiguous.
 func TestApplyEdits_OverlappingMatchIsAmbiguous(t *testing.T) {
 	x := "X"
-	if _, err := applyEdits("aaaaa", []applyEdit{{Old: "aaa", New: &x}}); err == nil || !strings.Contains(err.Error(), "2 回以上") {
+	if _, _, err := applyEdits("aaaaa", []applyEdit{{Old: "aaa", New: &x}}); err == nil || !strings.Contains(err.Error(), "2 回以上") {
 		t.Fatalf("err = %v, want an ambiguity error", err)
 	}
 }
