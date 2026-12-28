@@ -491,7 +491,7 @@ describe("EditorPage", () => {
     expect(useToast.getState().toasts.some((t) => t.severity === "success")).toBe(true);
   });
 
-  it("copies the `mr comments <abs-path>` review command for the active file", async () => {
+  it("copies the `mr brief <abs-path>` review command for the active file", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText");
     renderPage();
@@ -507,7 +507,7 @@ describe("EditorPage", () => {
     await user.click(screen.getByTestId("editor-copy-review-command"));
 
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith("mr comments '/tmp/mock-root/README.md'")
+      expect(writeText).toHaveBeenCalledWith("mr brief '/tmp/mock-root/README.md'")
     );
     expect(useToast.getState().toasts.some((t) => t.severity === "success")).toBe(true);
   });
@@ -725,7 +725,7 @@ describe("EditorPage", () => {
       );
       await user.click(screen.getByTestId("editor-copy-review-command"));
       await waitFor(() =>
-        expect(writeText).toHaveBeenCalledWith("mr comments '/tmp/mock-root/README.md'")
+        expect(writeText).toHaveBeenCalledWith("mr brief '/tmp/mock-root/README.md'")
       );
       expect(requests).toBe(1);
     }

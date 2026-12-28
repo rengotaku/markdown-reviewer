@@ -113,8 +113,15 @@ func hasControlChar(path string) bool {
 	return strings.ContainsFunc(path, unicode.IsControl)
 }
 
+// ReviewCommand is what the "AI へ送信" button types into the session.
 func ReviewCommand(path string) string {
-	return "mr comments '" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
+	return "mr brief " + ShellQuote(path)
+}
+
+// ShellQuote wraps s in single quotes, so that a command built from it can be
+// pasted into a shell as it is.
+func ShellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
 
 func (s *Service) Register(ctx context.Context, path string, id Identity) bool {

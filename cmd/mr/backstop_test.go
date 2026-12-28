@@ -54,7 +54,7 @@ func TestReadForReview_WebUISaveWithoutCopyButton_RecordsHumanRevision(t *testin
 	// Nobody clicked "copy mr comments" (that's the only thing that would
 	// otherwise have snapshotted newBody as a "human" revision) — an AI just
 	// runs `mr comments` straight from the terminal.
-	_, _, _, _, err = readForReview(p)
+	_, _, _, _, _, err = readForReview(p)
 	if err != nil {
 		t.Fatalf("readForReview: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestReadForReview_NoLastRead_DoesNotBackstop(t *testing.T) {
 		t.Fatalf("Ingest: %v", err)
 	}
 
-	if _, _, _, _, err := readForReview(p); err != nil {
+	if _, _, _, _, _, err := readForReview(p); err != nil {
 		t.Fatalf("readForReview: %v", err)
 	}
 

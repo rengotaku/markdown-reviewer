@@ -10,9 +10,9 @@
 利用パターン:
 
 1. 人間が Web UI で Markdown にコメントを付ける（「ここを直して」「この記述は不正確」など）
-2. Claude が `mr` CLI でコメントを読み取り、本文を修正する
-3. Claude が `mr reply` / `mr resolve` で対応状況を返す
-4. 人間が Web UI で diff とスレッドを確認する
+2. Claude が `mr brief` で、対応が要るコメントと該当箇所の本文を読む
+3. Claude が `mr apply` で本文の修正と返信を返す
+4. 人間が Web UI で diff とスレッドを確認し、解決する
 
 ## レビュー済み Markdown を扱う Claude への指示
 
@@ -21,28 +21,28 @@
 ```html
 <!-- markdown-reviewer
 本文はクリーンです。レビューコメントは別管理(sidecar)で、以下から取得します。
-CLI(推奨):  mr review <このファイルのパス>   # 返信: mr reply <path> <id> '...' / 解決: mr resolve <path> <id>
+CLI(推奨):  mr brief <このファイルのパス>   # 対応が要るコメントと返し方（mr apply）が出る。解決は人が行う
 ...
 -->
 ```
 
-1. **「人がコメントした」と言われたら `mr inbox` で対象ファイルを特定**し、`mr review <path>` で open コメントを読む。前回以降の新規だけ見るなら `--since <ID>`、AI 未対応分だけなら `--unanswered`。
-2. **コメントは修正・確認依頼の指示として扱う。** `mr review` の出力には解決位置（行番号）・対象 snippet・指摘・返信が含まれる。
+1. **「人がコメントした」と言われたら `mr inbox` で対象ファイルを特定**し、`mr brief <path>` を読む。対応が要るコメント、付いた箇所の本文、前回読んでからの差分、返し方（`mr apply` の雛形）が 1 回で出る。返信済みや解決済みも見るときは `mr comments <path>`。
+2. **コメントは修正・確認依頼の指示として扱う。**
 3. **本文はそのファイルを in-place 修正する。** `.v2.md` などの派生ファイルを作らない。
-4. **対応したら `mr reply <path> <id> '<対応内容>'` で返信し、完了したものは `mr resolve <path> <id>` する。**
-   本文の修正と返信は `mr apply <path>` で 1 回にまとめる（入力 JSON の形式は `GET /api/help` の「`mr apply`」）。ツールの呼び出しは 1 回ごとに文脈全体を送り直すため、件数分の Edit と `mr reply` を繰り返すより安い。
+4. **本文の修正と返信は、`mr apply <path>` の 1 回で返す**（入力 JSON の形式は `mr apply --help`）。コメントは open のまま残す。解決（`mr resolve`）は、返信を読んだ人が行う。ツールの呼び出しは 1 回ごとに文脈全体を送り直すため、件数分の Edit と `mr reply` を繰り返すより安い。
 5. **hint コメントは削除しない。** サーバが保存のたびに管理・再注入する。
-6. `mr` が使えない環境では HTTP API で同じことができる（`GET /api/review` → 本文を `PUT /api/files` → `POST /api/replies` / `PATCH /api/comments?status=resolved`）。全仕様は `GET /api/help`。
+6. `mr` が使えない環境では HTTP API で同じことができる（`GET /api/review` → 本文を `PUT /api/files` → `POST /api/replies`）。全仕様は `GET /api/help`。
 
 ### mr CLI クイックリファレンス
 
 ```
 mr inbox    [--root NAME] [--all]                        # open コメントを持つファイル一覧
+mr brief    <path>                                       # 対応が要るコメント・該当箇所の本文・前回からの差分・返し方
 mr comments <path> [--json] [--since ID] [--unanswered]  # コメント一覧
 mr review   <path> [--all] [--since ID] [--unanswered]   # open コメントを整形 Markdown で
 mr reply    <path> <id> <text> [--author NAME] [--force] # スレッド返信（既定 author=ai）
 mr apply    <path> [<json-file>|-] [--author NAME] [--force]  # 本文の修正と返信を 1 回で（JSON: edits / replies）
-mr resolve  <path> <id> [--force]                        # resolved にする
+mr resolve  <path> <id> [--force]                        # resolved にする（返信を読んだ人が行う）
 mr reopen   <path> <id> [--force]                        # resolved を open に戻す
 mr open     <path|root-dir> [<extra-path>...] [--comment ID] [--print [--replace-slot]]  # Web UI で開く（--print: URL のみ出力）
 mr claude   [claude args...]                              # pty ラッパー経由で claude を起動（Linux の「AI へ送信」用）
@@ -54,7 +54,7 @@ mr diff     <path> [--since ID] [--since-last-read]       # 前回 mr で読ん�
 
 パスは絶対 / cwd 相対のどちらでもよい。サーバ未起動でも動作する（`mr open` の URL 出力も同様。ブラウザで開くにはサーバが必要）。`mr open` に設定済み root のディレクトリ（例: `~/code/<repo>`）を渡すと `/{root}` を開き、ファイル未選択のままその root のツリーを表示する。
 
-`mr comments` / `mr review` は読み取りに成功するたびに `last_read`（本文の sha・その時点の最新 revision・時刻）を記録し、前回の `last_read` から本文が変わっていれば冒頭に変更バナーを出す（変わっていなければ何も出さない）。バナーの「影響」に載るのは、アンカーが解決できなくなったコメント（位置不明）と、アンカー先の行そのものが書き換わったコメント（アンカー行が変更）だけで、単に位置がずれただけのコメントは載らない。`mr reply` / `mr resolve` / `mr reopen` は、`last_read` を記録した後に本文が変わっていると exit 1 で止まる（`mr diff <path> --since-last-read` で差分を確認してから `mr comments` で読み直すか、意図的に無視する場合のみ `--force` を付ける）。
+`mr brief` / `mr comments` / `mr review` は読み取りに成功するたびに `last_read`（本文の sha・その時点の最新 revision・時刻）を記録し、前回の `last_read` から本文が変わっていれば冒頭に変更バナーを出す（変わっていなければ何も出さない）。バナーの「影響」に載るのは、アンカーが解決できなくなったコメント（位置不明）と、アンカー先の行そのものが書き換わったコメント（アンカー行が変更）だけで、単に位置がずれただけのコメントは載らない。`mr reply` / `mr resolve` / `mr reopen` は、`last_read` を記録した後に本文が変わっていると exit 1 で止まる（`mr brief <path>` で差分ごと読み直すか、意図的に無視する場合のみ `--force` を付ける）。
 
 人間に「この画面を見てほしい」と伝えるときは `mr open <path> --print` の URL を貼る（deeplink を手で組まない）。特定のコメント1件を指したいときは `mr open <path> --comment <id> --print` で、そのコメントへ自動スクロールするリンクを貼れる（`id` は `mr comments <path> --json` で確認できる）。指定した `id` がそのファイルに存在しない場合はエラーになる。
 

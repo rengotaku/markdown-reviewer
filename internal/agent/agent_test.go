@@ -125,7 +125,7 @@ func TestConcurrentSendDoesNotQueue(t *testing.T) {
 }
 
 func TestCommandAndPathBoundary(t *testing.T) {
-	require.Equal(t, `mr comments '/work/日本語 '"'"'$().md'`, ReviewCommand("/work/日本語 '$().md"))
+	require.Equal(t, `mr brief '/work/日本語 '"'"'$().md'`, ReviewCommand("/work/日本語 '$().md"))
 	require.False(t, contains("/work/unit", "/work/unit-other/a.md"))
 	require.True(t, contains("/work/unit", "/work/unit/a.md"))
 }

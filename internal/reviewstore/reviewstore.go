@@ -335,23 +335,25 @@ func shortSha(content string) string {
 // as a content change.
 func ShortSha(content string) string { return shortSha(content) }
 
-// NewestRevisionID returns the id of the most recent history.jsonl snapshot,
-// if any. It exists so callers that only need "what's the newest revision
-// right now" (the mr CLI's last_read bookkeeping, #322) do not have to pay
-// for ListRevisions' full projection or GetRevision's content read.
-func NewestRevisionID(root, relPath string) (id string, ok bool, err error) {
+// RevisionIDOf returns the id of the newest history.jsonl snapshot whose
+// content has the given ShortSha. When none has, it is the newest snapshot's
+// id, or "" for a file without history. The mr CLI records it as the revision
+// it last read (#322).
+func RevisionIDOf(root, relPath, sha string) (string, error) {
 	dir, err := EntryDir(root, relPath)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	revs, err := readRevisions(filepath.Join(dir, historyFile))
-	if err != nil {
-		return "", false, err
+	if err != nil || len(revs) == 0 {
+		return "", err
 	}
-	if len(revs) == 0 {
-		return "", false, nil
+	for i := len(revs) - 1; i >= 0; i-- {
+		if revs[i].Sha == sha {
+			return revs[i].ID, nil
+		}
 	}
-	return revs[len(revs)-1].ID, true, nil
+	return revs[len(revs)-1].ID, nil
 }
 
 // atomicWrite writes via a temp file + rename in the same directory so a

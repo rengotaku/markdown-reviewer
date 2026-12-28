@@ -3,7 +3,7 @@
 ローカルの Markdown を Web エディタで開き、選択範囲にレビューコメントを付けて AI（Claude 等の LLM）と人間でレビューサイクルを回すツール。
 
 - **正典の `.md` はクリーンなまま** — コメントは本文に埋め込まず、sidecar（`~/Library/Application Support/reviewer/` 等のユーザー設定ディレクトリ）で管理する
-- **AI は `mr` CLI でコメントを読み書き** — `mr review <path>` で指摘を読み、本文を修正して `mr reply` / `mr resolve` で返す
+- **AI は `mr` CLI でコメントを読み書き** — `mr brief <path>` で対応が要る指摘と該当箇所の本文を読み、`mr apply` で本文の修正と返信をまとめて返す
 - 保存時にファイル先頭へ HTML コメントの hint が注入され、AI がファイルを開いた瞬間に API / CLI をセルフディスカバリーできる
 - リビジョン履歴を自動スナップショットし、Web UI 上で版間 diff を確認できる
 
@@ -11,9 +11,9 @@
 
 ```
 人間: Web UI で .md を開く → 範囲選択してコメント → （コメントは sidecar に保存）
-AI:   mr inbox でコメントされたファイルを発見 → mr review <path> で指摘を読む
-      → 本文を in-place 修正 → mr reply / mr resolve で対応状況を返す
-人間: Web UI で diff とスレッドを確認 → 必要なら再コメント
+AI:   mr inbox でコメントされたファイルを発見 → mr brief <path> で対応が要る指摘を読む
+      → mr apply で本文の in-place 修正と返信をまとめて返す
+人間: Web UI で diff とスレッドを確認 → 解決するか、再コメント
 ```
 
 - **Go server** (`:8080`) — 設定ルート配下の `.md` の list / read / write + コメント・リビジョン API
@@ -80,10 +80,12 @@ REVIEW_ROOTS='[{"name":"works","path":"'"$HOME"'/works"},{"name":"notes","path":
 
 ```
 mr inbox    [--root NAME] [--all]                        # open コメントを持つファイル一覧（更新の新しい順）
+mr brief    <path>                                       # 対応が要るコメント・該当箇所の本文・前回からの差分・返し方
 mr comments <path> [--json] [--since ID] [--unanswered]  # コメント一覧
 mr review   <path> [--all] [--since ID] [--unanswered]   # open コメントを整形 Markdown で表示
 mr reply    <path> <id> <text> [--author NAME]           # スレッド返信（既定 author=ai）
-mr resolve  <path> <id>                                  # resolved にする
+mr apply    <path> [<json-file>|-]                       # 本文の修正と返信を 1 回で（書式は mr apply --help）
+mr resolve  <path> <id>                                  # resolved にする（返信を読んだ人が行う）
 mr reopen   <path> <id>                                  # resolved を open に戻す
 mr open     <path|root-dir> [<extra-path>...] [--print]   # Web UI で開く（--print: URL のみ出力）
 mr claude   [claude args...]                              # pty ラッパー経由で claude を起動（Linux の「AI へ送信」用）
@@ -111,7 +113,7 @@ mr open ~/some-other-repo/draft.md      # → http://localhost:8080/anonymous/dr
 
 サーバが起動していないと登録できないので、この経路は `mr open` が URL だけ出して終わることができない。
 
-登録した後は `mr comments` / `mr review` / `mr reply` / `mr resolve` も同じパスで通る。
+登録した後は `mr brief` / `mr comments` / `mr review` / `mr reply` / `mr resolve` も同じパスで通る。
 
 ```zsh
 mr open ~/some-other-repo/draft.md      # 先に登録する
@@ -130,7 +132,7 @@ mr comments ~/some-other-repo/draft.md  # 登録済みなので読める
 ```html
 <!-- markdown-reviewer
 本文はクリーンです。レビューコメントは別管理(sidecar)で、以下から取得します。
-CLI(推奨):  mr review <このファイルのパス>   # 返信: mr reply <path> <id> '...' / 解決: mr resolve <path> <id>
+CLI(推奨):  mr brief <このファイルのパス>   # 対応が要るコメントと返し方（mr apply）が出る。解決は人が行う
 レビュー(open, 整形済): GET http://localhost:8080/api/review/doc.md?root=notes
 コメント(JSON):         GET http://localhost:8080/api/comments/doc.md?root=notes
 API 全仕様:             GET http://localhost:8080/api/help

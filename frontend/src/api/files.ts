@@ -270,7 +270,7 @@ export async function getRevision(
  * Revisions mark handoffs to the AI, not saves — autosave writes every few
  * seconds, and one revision per save would evict the diff baseline (the state
  * the AI last read) within minutes. Call this once the save has landed, at the
- * moment the user copies the `mr comments` command. `created` is false when
+ * moment the user copies the `mr brief` command. `created` is false when
  * nothing changed since the previous handoff.
  */
 export async function createRevision(

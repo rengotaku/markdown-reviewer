@@ -6,6 +6,9 @@
 // on the same review state.
 //
 //	mr inbox    [--root NAME] [--all]   files with open comments, newest first
+//	mr brief    <path>   what to answer: the comments waiting for a reply, the
+//	                     text they sit on, what changed since the last read, and
+//	                     the reply command with its ids filled in
 //	mr comments <path> [--json] [--since ID] [--unanswered]   list comments
 //	mr review   <path> [--all] [--since ID] [--unanswered]    AI-facing Markdown
 //	mr reply    <path> <id> <text> [--author NAME] [--force]  add a threaded reply
@@ -36,7 +39,7 @@
 // reply is human) — both catch new top-level comments; --unanswered also catches
 // fresh human replies on existing threads.
 //
-// `mr comments`/`mr review` stamp last_read.json on every successful read
+// `mr brief`/`comments`/`review` stamp last_read.json on every successful read
 // (sha + newest revision id + timestamp, #322) and print a "本文が変わって
 // います" banner above their normal output whenever the body has drifted
 // since the previous stamp. `mr reply`/`resolve`/`reopen` refuse to write
@@ -64,6 +67,8 @@ func main() {
 	args := os.Args[2:]
 	var err error
 	switch os.Args[1] {
+	case "brief":
+		err = cmdBrief(args)
 	case "comments":
 		err = cmdComments(args)
 	case "review":
@@ -113,6 +118,8 @@ func usage() {
 
 Usage:
   mr inbox    [--root NAME] [--all]    files with open comments, newest first
+  mr brief    <path>                   what to answer: comments waiting for a reply, the text they sit on,
+                                       what changed since the last read, and the reply command to fill in
   mr comments <path> [--json] [--since ID] [--unanswered]
   mr review   <path> [--all] [--since ID] [--unanswered]
   mr reply    <path> <id> <text> [--author NAME] [--force]
@@ -152,23 +159,24 @@ mr apply reads {"edits":[{"old":"..","new":"..","for":["c-001"]}],"replies":[{"i
 from the file or stdin. Each old must match exactly once; nothing is written
 unless every edit matches and every reply targets an open comment. "for" names
 the comments an edit answers; it is required when there are 2 or more replies.
+"mr apply --help" explains each field.
 
-mr comments/mr review record last_read.json on every successful read and
+mr brief/mr comments/mr review record last_read.json on every successful read and
 print a "本文が変わっています" banner when the body drifted since the last
 one. mr reply/resolve/reopen/apply refuse to write when that drift is detected
-(pass --force to override); mr diff shows what changed.
+(pass --force to override); mr brief and mr diff show what changed.
 `)
 }
 
 // readForReview resolves the path and loads canonical content + comments.
-func readForReview(path string) (root, rel, content string, comments []reviewstore.Comment, err error) {
-	root, rel, abs, err := resolveRegistered(path)
+func readForReview(path string) (root, rel, abs, content string, comments []reviewstore.Comment, err error) {
+	root, rel, abs, err = resolveRegistered(path)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", "", "", nil, err
 	}
 	data, err := os.ReadFile(abs)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", "", "", nil, err
 	}
 	raw := string(data)
 	// Re-anchor after an out-of-band edit (the AI workflow edits the .md on
@@ -187,9 +195,9 @@ func readForReview(path string) (root, rel, content string, comments []reviewsto
 	}
 	review, err := reviewstore.ReadReview(root, rel)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", "", "", nil, err
 	}
-	return root, rel, raw, review.Comments, nil
+	return root, rel, abs, raw, review.Comments, nil
 }
 
 // backstopHumanRevision closes the gap SyncExternalEdit's app-write marker
@@ -220,7 +228,7 @@ func cmdComments(args []string) error {
 	if len(pos) != 1 {
 		return fmt.Errorf("usage: mr comments <path> [--json]")
 	}
-	root, rel, content, comments, err := readForReview(pos[0])
+	root, rel, abs, content, comments, err := readForReview(pos[0])
 	if err != nil {
 		return err
 	}
@@ -229,7 +237,7 @@ func cmdComments(args []string) error {
 	if flags["json"] != "" {
 		bannerOut = os.Stderr
 	}
-	printDriftBanner(bannerOut, root, rel, comments, content)
+	printDriftBanner(bannerOut, root, rel, abs, comments, content, 0)
 	recordLastReadWarn(root, rel, content)
 
 	comments = applyFilters(comments, flags)
@@ -247,11 +255,11 @@ func cmdReview(args []string) error {
 	if len(pos) != 1 {
 		return fmt.Errorf("usage: mr review <path> [--all]")
 	}
-	root, rel, content, comments, err := readForReview(pos[0])
+	root, rel, abs, content, comments, err := readForReview(pos[0])
 	if err != nil {
 		return err
 	}
-	printDriftBanner(os.Stdout, root, rel, comments, content)
+	printDriftBanner(os.Stdout, root, rel, abs, comments, content, 0)
 	recordLastReadWarn(root, rel, content)
 
 	comments = applyFilters(comments, flags)
@@ -263,8 +271,8 @@ func cmdReview(args []string) error {
 // printDriftBanner writes driftBanner's output to w, if any. A failure to
 // compute it is a warning on stderr, never a hard error — the read itself
 // must still succeed.
-func printDriftBanner(w io.Writer, root, rel string, comments []reviewstore.Comment, content string) {
-	banner, err := driftBanner(root, rel, comments, content)
+func printDriftBanner(w io.Writer, root, rel, abs string, comments []reviewstore.Comment, content string, inlineDiff int) {
+	banner, err := driftBanner(root, rel, abs, comments, content, inlineDiff)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "mr: warning: drift banner failed: "+err.Error())
 		return

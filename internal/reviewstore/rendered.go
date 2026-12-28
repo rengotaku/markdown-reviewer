@@ -42,12 +42,21 @@ type renderedDoc struct {
 	// stacks[i] is the heading path in effect on line i, each entry carrying
 	// its `#` prefix (`## 認証`). A heading's own lines include itself.
 	stacks [][]string
+	// headings lists the headings in document order.
+	headings []docHeading
 	// paras lists the 0-indexed [first, last] lines of every paragraph that
 	// spans more than one source line. The editor holds such a paragraph as
 	// one text block with each soft line break turned into a space, so a
 	// selection can run across the break (#436); resolveInDoc matches those
 	// snippets against the paragraph's lines joined by a space.
 	paras [][2]int
+}
+
+// docHeading is one heading: its rendered text, 0-indexed line and level.
+type docHeading struct {
+	text  string
+	line  int
+	level int
 }
 
 var mdParser = goldmark.New(
@@ -164,13 +173,6 @@ func renderDoc(content string) renderedDoc {
 	r := &lineRenderer{lineOf: lineOf, parts: map[int]*strings.Builder{}, hardBreakAfter: map[int]bool{}, source: source}
 	root := mdParser.Parse(text.NewReader(source))
 
-	type heading struct {
-		text  string
-		line  int
-		level int
-	}
-	var headings []heading
-
 	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -179,7 +181,7 @@ func renderDoc(content string) renderedDoc {
 		case *ast.Heading:
 			first, _, inline := r.renderBlock(n)
 			if first >= 0 {
-				headings = append(headings, heading{text: strings.TrimSpace(inline), line: first, level: n.Level})
+				doc.headings = append(doc.headings, docHeading{text: strings.TrimSpace(inline), line: first, level: n.Level})
 			}
 			return ast.WalkSkipChildren, nil
 		case *ast.Paragraph, *ast.TextBlock:
@@ -215,11 +217,11 @@ func renderDoc(content string) renderedDoc {
 	var stack []entry
 	h := 0
 	for i := range lines {
-		for h < len(headings) && headings[h].line == i {
-			for len(stack) > 0 && stack[len(stack)-1].level >= headings[h].level {
+		for h < len(doc.headings) && doc.headings[h].line == i {
+			for len(stack) > 0 && stack[len(stack)-1].level >= doc.headings[h].level {
 				stack = stack[:len(stack)-1]
 			}
-			stack = append(stack, entry{text: strings.Repeat("#", headings[h].level) + " " + headings[h].text, level: headings[h].level})
+			stack = append(stack, entry{text: strings.Repeat("#", doc.headings[h].level) + " " + doc.headings[h].text, level: doc.headings[h].level})
 			h++
 		}
 		snap := make([]string, len(stack))

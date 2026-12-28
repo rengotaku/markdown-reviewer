@@ -101,7 +101,7 @@ func TestBackgroundShellDelivery(t *testing.T) {
 	adapter.writer = writerFunc(func(_ context.Context, tty, text string) error {
 		calls++
 		require.Equal(t, "/dev/ttys1", tty)
-		require.Equal(t, "mr comments '/work/a.md'", text)
+		require.Equal(t, "mr brief '/work/a.md'", text)
 		return nil
 	})
 	service := agent.New(adapter)

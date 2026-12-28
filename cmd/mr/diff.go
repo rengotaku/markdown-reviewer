@@ -60,17 +60,21 @@ func cmdDiff(args []string) error {
 		return nil
 	}
 
-	unified := difflib.UnifiedDiff{
-		A:        difflib.SplitLines(baseRev.Content),
-		FromFile: sinceID,
-		B:        difflib.SplitLines(current),
-		ToFile:   "current",
-		Context:  3,
-	}
-	text, derr := difflib.GetUnifiedDiffString(unified)
+	text, derr := unifiedDiff(sinceID, baseRev.Content, current)
 	if derr != nil {
 		return derr
 	}
 	fmt.Print(text)
 	return nil
+}
+
+// unifiedDiff compares revision fromID's body with the current one.
+func unifiedDiff(fromID, from, current string) (string, error) {
+	return difflib.GetUnifiedDiffString(difflib.UnifiedDiff{
+		A:        difflib.SplitLines(from),
+		FromFile: fromID,
+		B:        difflib.SplitLines(current),
+		ToFile:   "current",
+		Context:  3,
+	})
 }

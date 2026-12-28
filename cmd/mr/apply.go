@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
+	"markdown-reviewer/internal/agent"
 	"markdown-reviewer/internal/files"
 	"markdown-reviewer/internal/reviewstore"
 )
@@ -41,6 +43,32 @@ type applyReply struct {
 	Body string `json:"body"`
 }
 
+const applyUsage = "usage: mr apply <path> [<json-file>|-] [--author NAME] [--force]"
+
+// applyFields explains the input JSON, here and under the template that
+// `mr brief` prints.
+const applyFields = `- old: 本文からそのまま写した、本文に 1 回だけ現れる文字列
+- new: 置き換えた後の文字列。消すなら ""
+- for: その修正で応えたコメントの ID。1 か所で複数のコメントに応えたら並べる
+- 本文を直さないときは edits を [] にする。後で返すコメントは replies から外す
+- 1 つでも合わなければ何も書き込まれない。エラーを読んで直し、もう一度送る
+`
+
+const applyHelp = applyUsage + `
+
+本文の修正と返信を 1 回で反映する。入力の JSON は、ファイルか標準入力から読む。
+
+mr apply '/path/to/doc.md' <<'EOF'
+{"edits": [{"old": "置換前の文字列", "new": "置換後の文字列", "for": ["c-001"]}],
+ "replies": [{"id": "c-001", "body": "返信の本文"}]}
+EOF
+
+` + applyFields + `- for は、返信が 2 件以上なら必須。replies にある ID だけを書ける
+- 1 つのコメントへの返信は 1 つにまとめる。解決済みのコメントには返せない
+- 文字列の中の改行は \n と書く
+- 前回読んだ後に本文が変わっていると止まる。mr brief で読み直す（意図して無視するときだけ --force）
+`
+
 // cmdApply implements `mr apply <path> [<json-file>|-] [--author NAME] [--force]`.
 //
 // Everything is validated before anything is written: every edit must match
@@ -51,8 +79,12 @@ type applyReply struct {
 // does not trip the drift guard on the AI's own edit.
 func cmdApply(args []string) error {
 	pos, flags := parseArgs(args)
+	if flags["help"] != "" || slices.Contains(pos, "-h") {
+		fmt.Print(applyHelp)
+		return nil
+	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return fmt.Errorf("usage: mr apply <path> [<json-file>|-] [--author NAME] [--force]")
+		return errors.New(applyUsage)
 	}
 	src := "-"
 	if len(pos) == 2 {
@@ -118,7 +150,61 @@ func cmdApply(args []string) error {
 	recordLastReadWarn(root, rel, updated)
 
 	fmt.Printf("applied: edits %d 件, replies %d 件%s\n", len(in.Edits), len(in.Replies), replyIDs(in.Replies))
+	fmt.Print(changedLines(updated, placed))
+	review, rerr := reviewstore.ReadReview(root, rel)
+	if rerr != nil {
+		fmt.Fprintln(os.Stderr, "mr: warning: 未返信のコメントを調べられません: "+rerr.Error())
+		return nil
+	}
+	left := "なし"
+	if waiting := waitingComments(review.Comments); len(waiting) > 0 {
+		ids := make([]string, len(waiting))
+		for i, c := range waiting {
+			ids[i] = c.ID
+		}
+		left = strings.Join(ids, ", ")
+	}
+	fmt.Println("未返信のコメント: " + left)
 	return nil
+}
+
+// changedLines shows where each edit landed and how it reads in place, so the
+// caller does not have to open the file to check.
+func changedLines(updated string, placed []placedEdit) string {
+	var b strings.Builder
+	for i := range placed {
+		before, after := editSpans(placed, i)
+		if before.start == before.end && after.start == after.end {
+			continue // old and new were the same
+		}
+		b.WriteString("  " + changedLine(updated, after) + "\n")
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "直した行:\n" + b.String()
+}
+
+// changedLine is the first line of s with a little of what comes before it.
+func changedLine(updated string, s span) string {
+	lineAt := func(pos int) int { return strings.Count(updated[:pos], "\n") + 1 }
+	if s.start == s.end {
+		return fmt.Sprintf("L%d（削除）", lineAt(s.start))
+	}
+	text := updated[s.start:s.end]
+	if trimmed := strings.TrimLeft(text, " \t\r\n"); trimmed != "" {
+		s.start += len(text) - len(trimmed)
+	}
+	before := []rune(updated[strings.LastIndex(updated[:s.start], "\n")+1 : s.start])
+	if n := len(before); n > 30 {
+		before = append([]rune("…"), before[n-30:]...)
+	}
+	line, _, _ := strings.Cut(updated[s.start:], "\n")
+	after := []rune(line)
+	if len(after) > 70 {
+		after = append(after[:70:70], '…')
+	}
+	return lineSpan([2]int{lineAt(s.start), lineAt(s.end - 1)}) + ": " + string(before) + string(after)
 }
 
 // readApplyInput decodes the JSON from a file, or stdin when src is "-".
@@ -142,7 +228,7 @@ func readApplyInput(src string) (applyInput, error) {
 	dec.DisallowUnknownFields()
 	var in applyInput
 	if err := dec.Decode(&in); err != nil {
-		return applyInput{}, fmt.Errorf("apply の入力 JSON を読めません: %w", err)
+		return applyInput{}, fmt.Errorf("apply の入力 JSON を読めません（書式は mr apply --help）: %w", err)
 	}
 	// A second value or trailing garbage would otherwise be dropped, losing
 	// whatever edits or replies it carried.
@@ -183,8 +269,8 @@ func applyEdits(content string, edits []applyEdit) (string, []placedEdit, error)
 	return content, placed, nil
 }
 
-// validateReplyTargets checks every reply id exists and is still open, so a
-// bad id is reported before the body is touched.
+// validateReplyTargets checks every reply id exists, is still open and appears
+// once, so a bad id is reported before the body is touched.
 func validateReplyTargets(root, rel string, replies []applyReply) error {
 	if len(replies) == 0 {
 		return nil
@@ -197,6 +283,7 @@ func validateReplyTargets(root, rel string, replies []applyReply) error {
 	for _, c := range review.Comments {
 		status[c.ID] = c.Status
 	}
+	seen := map[string]bool{}
 	for i, r := range replies {
 		if strings.TrimSpace(r.Body) == "" {
 			return fmt.Errorf("replies[%d]: body が空です（何も書き込んでいません）", i)
@@ -208,6 +295,10 @@ func validateReplyTargets(root, rel string, replies []applyReply) error {
 		if st == reviewstore.StatusResolved {
 			return fmt.Errorf("replies[%d]: コメント %s は resolved です。mr reopen してから返信してください（何も書き込んでいません）", i, r.ID)
 		}
+		if seen[r.ID] {
+			return fmt.Errorf("replies[%d]: コメント %s への返信が 2 つあります。1 つにまとめてください（何も書き込んでいません）", i, r.ID)
+		}
+		seen[r.ID] = true
 	}
 	return nil
 }
@@ -242,7 +333,7 @@ func writeAppliedBody(root, rel, abs string, raw []byte, updated, author string)
 		if rerr := restoreReviewJSON(reviewPath, before, beforeExisted, after, afterExisted); rerr != nil {
 			fmt.Fprintln(os.Stderr, "mr: warning: "+rerr.Error())
 		}
-		return "", fmt.Errorf("%s が書き込み中に変更されました。何も書き込んでいません。mr comments で読み直してから再実行してください: %w", rel, err)
+		return "", fmt.Errorf("%s が書き込み中に変更されました。何も書き込んでいません。mr brief %s で読み直してから再実行してください: %w", rel, agent.ShellQuote(abs), err)
 	}
 	rev, recorded, err := reviewstore.AppendRevision(root, rel, author, reviewstore.StripAIHint(updated))
 	if err != nil {

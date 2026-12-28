@@ -2531,7 +2531,7 @@ export function EditorPage() {
         );
         return;
       }
-      const cmd = `mr comments '${abs.replaceAll("'", "'\"'\"'")}'`;
+      const cmd = `mr brief '${abs.replaceAll("'", "'\"'\"'")}'`;
       // Copying this command is the handoff to the AI, so it is also the version
       // boundary (#280). Get the buffer on disk first, then snapshot it: the
       // newest revision is then exactly what the AI is about to read, which
