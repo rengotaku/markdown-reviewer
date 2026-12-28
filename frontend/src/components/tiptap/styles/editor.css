@@ -352,7 +352,7 @@
    Auto table layout sizes columns from the *cell content's* intrinsic widths,
    so the knob has to be on the block inside the cell, not the cell itself:
    `max-width` on a `td` collapses the column to min-content instead (measured:
-   `mutb-fundoor-staging-aws` back to 4 lines), which is the #154 problem
+   `example-project-staging-aws` back to 4 lines), which is the #154 problem
    again. `width: max-content` makes the block ask for its unwrapped width,
    `max-width` caps that ask — so a column is never wider than the cap and
    never narrower than its content wants, and the table's overflow goes to the
