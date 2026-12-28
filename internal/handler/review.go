@@ -203,7 +203,7 @@ type CreateRevisionResponse struct {
 // few seconds, so snapshotting per save would burn through MaxRevisions in
 // minutes and evict the very baseline the diff gutter needs — the state the AI
 // last read. The client calls this once, when the user copies the
-// `mr comments <path>` command, so the newest revision is always "what the AI
+// `mr brief <path>` command, so the newest revision is always "what the AI
 // is about to read": the diff is empty right after the copy and then fills up
 // with the human's subsequent edits.
 //

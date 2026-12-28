@@ -1,5 +1,5 @@
 // Tests for #280: the editor autosaves, and version history is cut at the
-// handoff to the AI (copying the `mr comments` command) rather than at every
+// handoff to the AI (copying the `mr brief` command) rather than at every
 // save. Before this, one save = one revision, which autosave would have blown
 // past the 20-revision cap with — evicting the very baseline the diff needs.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -217,7 +217,7 @@ describe("EditorPage revision boundary (#280)", () => {
     await openDirtyReadme(user);
     await user.click(screen.getByTestId("editor-copy-review-command"));
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith("mr comments '/tmp/mock-root/README.md'")
+      expect(writeText).toHaveBeenCalledWith("mr brief '/tmp/mock-root/README.md'")
     );
     expect(send).not.toHaveBeenCalled();
     expect(revision).not.toHaveBeenCalled();
@@ -257,7 +257,7 @@ describe("EditorPage revision boundary (#280)", () => {
     // first and only then is the version cut.
     await waitFor(() => expect(revisionPosts).toEqual(["README.md"]));
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(expect.stringContaining("mr comments "))
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining("mr brief "))
     );
   });
 

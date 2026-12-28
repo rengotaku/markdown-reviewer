@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pmezard/go-difflib/difflib"
 
+	"markdown-reviewer/internal/agent"
 	"markdown-reviewer/internal/reviewstore"
 )
 
@@ -22,7 +24,12 @@ import (
 // view of it. currentContent is the raw canonical body (hint included, as
 // read from disk) — StripAIHint/ShortSha are applied here so callers do not
 // have to normalize it themselves.
-func driftBanner(root, rel string, comments []reviewstore.Comment, currentContent string) (string, error) {
+//
+// A diff of up to inlineDiff characters is printed in the banner; a longer one
+// is left to the `mr diff` command that shows it. That command names the
+// revision: the read that prints the banner moves last_read to the current
+// body, so --since-last-read would find no difference (#458).
+func driftBanner(root, rel, abs string, comments []reviewstore.Comment, currentContent string, inlineDiff int) (string, error) {
 	prior, ok, err := reviewstore.ReadLastRead(root, rel)
 	if err != nil || !ok {
 		return "", err
@@ -48,7 +55,6 @@ func driftBanner(root, rel string, comments []reviewstore.Comment, currentConten
 		// currentContent alone.
 		b.WriteString("  基準版が履歴から失われています\n")
 		writeImpacted(&b, impactedComments(comments, currentContent, ""))
-		fmt.Fprintf(&b, "  差分: mr diff %s --since-last-read\n", rel)
 		return b.String(), nil
 	}
 
@@ -60,7 +66,15 @@ func driftBanner(root, rel string, comments []reviewstore.Comment, currentConten
 	fmt.Fprintf(&b, "  %d リビジョン（%s） +%d -%d 行\n",
 		len(revs), strings.Join(chronologicalAuthors(revs), ", "), added, removed)
 	writeImpacted(&b, impactedComments(comments, currentContent, baseRev.Content))
-	fmt.Fprintf(&b, "  差分: mr diff %s --since-last-read\n", rel)
+	diff, err := unifiedDiff(prior.RevID, baseRev.Content, stripped)
+	if err != nil {
+		return "", err
+	}
+	if utf8.RuneCountInString(diff) <= inlineDiff {
+		b.WriteString("\n" + fenced("diff", diff))
+	} else {
+		fmt.Fprintf(&b, "  差分: mr diff %s --since %s\n", agent.ShellQuote(abs), prior.RevID)
+	}
 	return b.String(), nil
 }
 

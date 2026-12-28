@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,6 +58,13 @@ func unansweredComments(comments []reviewstore.Comment) []reviewstore.Comment {
 		}
 	}
 	return out
+}
+
+// waitingComments returns the open comments the AI has not answered yet.
+func waitingComments(comments []reviewstore.Comment) []reviewstore.Comment {
+	return slices.DeleteFunc(unansweredComments(comments), func(c reviewstore.Comment) bool {
+		return c.Status != reviewstore.StatusOpen
+	})
 }
 
 // inboxEntry is one file that has comments, with counts and recency for sorting.

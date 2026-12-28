@@ -43,7 +43,7 @@ func TestDriftBanner_NoPriorLastRead_Empty(t *testing.T) {
 	if err := reviewstore.Ingest("works", "note.md"); err != nil {
 		t.Fatalf("Ingest: %v", err)
 	}
-	banner, err := driftBanner("works", "note.md", nil, "v1")
+	banner, err := driftBanner("works", "note.md", "/abs/doc.md", nil, "v1", 0)
 	if err != nil {
 		t.Fatalf("driftBanner: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestDriftBanner_UnchangedBody_Empty(t *testing.T) {
 	body := "# Title\n\nSome content.\n"
 	rel := setupDoc(t, root, body)
 
-	banner, err := driftBanner("works", rel, nil, body)
+	banner, err := driftBanner("works", rel, "/abs/doc.md", nil, body, 0)
 	if err != nil {
 		t.Fatalf("driftBanner: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestDriftBanner_ChangedBody_ReportsStatsAndDiffHint(t *testing.T) {
 	}
 	newBody := body + "line three.\nline four.\n"
 
-	banner, err := driftBanner("works", rel, nil, newBody)
+	banner, err := driftBanner("works", rel, "/abs/doc.md", nil, newBody, 0)
 	if err != nil {
 		t.Fatalf("driftBanner: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestDriftBanner_ChangedBody_ReportsStatsAndDiffHint(t *testing.T) {
 	if !strings.Contains(banner, "+2 -0 行") {
 		t.Errorf("banner missing +/- stats: %q", banner)
 	}
-	if !strings.Contains(banner, "mr diff "+rel+" --since-last-read") {
+	if !strings.Contains(banner, "mr diff '/abs/doc.md' --since r-001\n") {
 		t.Errorf("banner missing diff hint: %q", banner)
 	}
 }
@@ -108,12 +108,15 @@ func TestDriftBanner_BaselineEvicted_ReportsLostBaseline(t *testing.T) {
 		t.Fatalf("RecordLastRead: %v", err)
 	}
 
-	banner, err := driftBanner("works", rel, nil, "v1")
+	banner, err := driftBanner("works", rel, "/abs/doc.md", nil, "v1", 0)
 	if err != nil {
 		t.Fatalf("driftBanner: %v", err)
 	}
 	if !strings.Contains(banner, "基準版が履歴から失われています") {
 		t.Errorf("banner = %q, want the lost-baseline message", banner)
+	}
+	if strings.Contains(banner, "mr diff") {
+		t.Errorf("there is nothing to diff against without a baseline: %q", banner)
 	}
 	if strings.Contains(banner, "行\n") {
 		t.Errorf("banner should not report +/- stats without a baseline: %q", banner)
@@ -172,7 +175,7 @@ func TestDriftBanner_ImpactedComments(t *testing.T) {
 		comments = append(comments, cm)
 	}
 
-	banner, err := driftBanner("works", rel, comments, newBody)
+	banner, err := driftBanner("works", rel, "/abs/doc.md", comments, newBody, 0)
 	if err != nil {
 		t.Fatalf("driftBanner: %v", err)
 	}
@@ -236,7 +239,7 @@ func TestDriftBanner_ResolvableViaDisplayFallback_NotFlagged(t *testing.T) {
 		t.Fatal("precondition failed: anchor does not resolve even via ResolveAnchorForDisplay")
 	}
 
-	banner, err := driftBanner("works", rel, []reviewstore.Comment{cm}, newBody)
+	banner, err := driftBanner("works", rel, "/abs/doc.md", []reviewstore.Comment{cm}, newBody, 0)
 	if err != nil {
 		t.Fatalf("driftBanner: %v", err)
 	}

@@ -144,6 +144,7 @@ func TestApply_RejectsWithoutWriting(t *testing.T) {
 		{"missing new", `{"edits":[{"old":"Alpha"}]}`, "new がありません"},
 		{"null new", `{"edits":[{"old":"Alpha","new":null}]}`, "new がありません"},
 		{"trailing JSON value", `{"edits":[{"old":"Alpha","new":"A"}]} {"replies":[{"id":"c-001","body":"r"}]}`, "余分なデータ"},
+		{"two replies to one comment", `{"edits":[{"old":"Alpha","new":"A"}],"replies":[{"id":"c-001","body":"r"},{"id":"c-001","body":"s"}]}`, "2 つ"},
 		{"trailing garbage", `{"edits":[{"old":"Alpha","new":"A"}]} garbage`, "余分なデータ"},
 	}
 	for _, tc := range cases {
@@ -161,6 +162,61 @@ func TestApply_RejectsWithoutWriting(t *testing.T) {
 				t.Errorf("replies written despite the error: %+v", c.Replies)
 			}
 		})
+	}
+}
+
+// The output has to answer what the caller would otherwise read the file or the
+// comments again for: where the text landed, and what is still unanswered.
+func TestApply_ReportsChangedLinesAndWhatIsLeft(t *testing.T) {
+	abs, rel := setupApplyDoc(t)
+	if _, err := reviewstore.AddComment("works", rel, reviewstore.Comment{
+		ID: "c-003", Scope: "global", Body: "あとで", Status: reviewstore.StatusOpen,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(json string) string {
+		out, err := captureStdout(t, func() error { return cmdApply([]string{abs, writeApplyJSON(t, json)}) })
+		if err != nil {
+			t.Fatalf("cmdApply: %v", err)
+		}
+		return out
+	}
+
+	out := run(`{"edits":[{"old":"Alpha","new":"Zulu"},{"old":"Bravo line\n","new":""}],"replies":[{"id":"c-001","body":"r"}]}`)
+	wantIn(t, out, "L3: Zulu line", "L5（削除）", "未返信のコメント: c-003")
+	out = run(`{"replies":[{"id":"c-003","body":"r"}]}`)
+	wantIn(t, out, "未返信のコメント: なし")
+	wantNotIn(t, out, "直した行")
+}
+
+func TestApply_ChangedLinesAreShortened(t *testing.T) {
+	root := withRoots(t)
+	t.Setenv("REVIEWER_CONFIG_DIR", t.TempDir())
+	rel := setupDoc(t, root, strings.Repeat("前", 300)+"目印"+strings.Repeat("後", 300)+"\n")
+	in := writeApplyJSON(t, `{"edits":[{"old":"目印","new":"新しい語"},{"old":"後\n","new":"後\n\n1\n2\n3\n"}]}`)
+	out, err := captureStdout(t, func() error { return cmdApply([]string{filepath.Join(root, rel), in}) })
+	if err != nil {
+		t.Fatalf("cmdApply: %v", err)
+	}
+	wantIn(t, out, "L1: …前", "前新しい語後", "後…\n", "L3-5: 1\n")
+	for _, l := range strings.Split(out, "\n") {
+		if n := len([]rune(l)); n > 120 {
+			t.Errorf("line of %d characters: %q", n, l)
+		}
+	}
+}
+
+func TestApply_HelpShowsTheInputFormat(t *testing.T) {
+	for _, flag := range []string{"--help", "-h"} {
+		out, err := captureStdout(t, func() error { return cmdApply([]string{flag}) })
+		if err != nil {
+			t.Fatalf("cmdApply %s: %v", flag, err)
+		}
+		wantIn(t, out, `"edits"`, `"old"`, `"new"`, `"for"`, `"replies"`, `"body"`, "mr apply <path>")
+	}
+	abs, _ := setupApplyDoc(t)
+	if err := cmdApply([]string{abs, writeApplyJSON(t, `{"edits":`)}); err == nil || !strings.Contains(err.Error(), "mr apply --help") {
+		t.Errorf("err = %v, want it to point at the format", err)
 	}
 }
 

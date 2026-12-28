@@ -11,7 +11,7 @@ AI クライアントが API 仕様をセルフディスカバリーできるよ
 ```
 <!-- markdown-reviewer
 本文はクリーンです。レビューコメントは別管理(sidecar)で、以下から取得します。
-CLI(推奨):  mr review <このファイルのパス>   # 返信: mr reply <path> <id> '...' / 解決: mr resolve <path> <id>
+CLI(推奨):  mr brief <このファイルのパス>   # 対応が要るコメントと返し方（mr apply）が出る。解決は人が行う
 レビュー(open, 整形済): GET <base-url>/api/review/<path>?root=<root>
 コメント(JSON):         GET <base-url>/api/comments/<path>?root=<root>
 API 全仕様:             GET <base-url>/api/help
@@ -26,11 +26,12 @@ API 全仕様:             GET <base-url>/api/help
 
 ```
 mr inbox    [--root NAME] [--all]    # open コメントを持つファイルを更新の新しい順に一覧
+mr brief    <path>                   # 対応が要るコメント・該当箇所の本文・前回からの差分・返し方
 mr comments <path> [--json] [--since ID] [--unanswered]   # コメント一覧（解決位置 / orphan）
 mr review   <path> [--all] [--since ID] [--unanswered]    # open コメントを整形 Markdown で（/api/review 相当）
 mr reply    <path> <id> <text> [--author NAME]   # スレッド返信（既定 author=ai。常に ai: true）
 mr apply    <path> [<json-file>|-] [--author NAME] [--force]  # 本文の修正と返信を 1 回で反映
-mr resolve  <path> <id>              # resolved にする
+mr resolve  <path> <id>              # resolved にする（返信を読んだ人が行う）
 mr reopen   <path> <id>              # resolved を open に戻す
 mr comment add <path> --snippet TEXT [--heading H]... [--occurrence N] [--author NAME] [--force] <text>  # アンカー付きコメントを作る
 mr open     <path> [<extra-path>...] [--comment ID] [--print [--replace-slot]]  # Web UI で開く（--print: URL のみ）
@@ -38,7 +39,20 @@ mr open     <path> [<extra-path>...] [--comment ID] [--print [--replace-slot]]  
 
 ルートは `REVIEW_ROOTS` 環境変数、無ければ launchd plist から自動解決する。
 
-「人がコメントした」と言われたら **`mr inbox` でどのファイルか特定** → `mr review <path>` で読む。前回見た以降の新規だけ見たいときは `--since <最後に見た ID>`、AI 未対応分だけは `--unanswered`。コメント ID は `c-NNN` の単調増加なので、`mr comments` 末尾の最大 ID を控えておけば次回の `--since` に使える。
+「人がコメントした」と言われたら **`mr inbox` でどのファイルか特定** → `mr brief <path>` で読む。返信済みや解決済みも見るときは `mr comments <path>`。前回見た以降の新規だけなら `--since <最後に見た ID>`、AI 未対応分だけなら `--unanswered` を付ける。コメント ID は `c-NNN` の単調増加なので、`mr comments` 末尾の最大 ID を控えておけば次回の `--since` に使える。
+
+### `mr brief`（対応に要る情報を 1 回で読む）
+
+「AI へ送信」が送るコマンド。次をまとめて出す。
+
+- 対応が要るコメント（open で、最後の発言が AI でないもの）と、そのスレッド。ほかは件数だけ出す
+- 前回読んでからの本文の差分。2,000 字を超えるときは、増減の行数と、差分を出す `mr diff` のコマンド
+- コメントが付いた箇所の生の Markdown。直前の見出しから次の見出しの手前まで（見出しに付いたコメントは、その下の階層まで）。
+  1 か所 1,500 字、合計 6,000 字までで、載せきれない箇所は行番号で示す
+- 対応のしかたと、パスとコメント ID を埋めた `mr apply` の雛形
+
+全体は 9,000 字ほどに収める。Claude Code の hook の出力は、1 万字を超えると先頭の 2KB しか文脈に入らないため。
+コメントの本文は省かない。読み終えると、`mr comments` と同じく `last_read` を記録する。
 
 ### `mr apply`（本文の修正と返信をまとめる）
 
@@ -55,10 +69,11 @@ AI のツール呼び出しは 1 回ごとにセッションの文脈全体を�
 - `edits` は先頭から順に適用する。`old` が本文にちょうど 1 回現れなければエラー（0 回・2 回以上とも。重なり合う一致も 2 回と数える）
 - `new` は必須。削除するときは `""` を明示する（欠落・`null` はエラー）。JSON は 1 つだけで、後ろに余分なデータがあればエラー
 - `for` は、その修正がどのコメントへの対応かを表すコメント id の配列（`replies` にある id だけ）。画面は、選んだコメントの分の変更だけを本文に出す。返信が 2 件以上あるときは必須で、無ければエラー。返信が 1 件以下なら省略できる。整合を取るための付随の修正にも、きっかけになったコメントの id を書く
-- 書き込む前に全件を検証する。照合の失敗、存在しない ID、resolved の ID、空の返信が 1 件でもあれば何も書かない
+- 書き込む前に全件を検証する。照合の失敗、存在しない ID、resolved の ID、空の返信、同じコメントへの 2 つ目の返信が 1 件でもあれば何も書かない
 - `mr reply` と同じ書き込みガード（前回読んだ後に本文が変わっていれば止まる。`--force` で解除）
 - 本文を書く前に、修正前の本文を revision として残し（残せなければ何も書かない）、コメントのアンカーを張り直し、書いた本文を revision（author は `--author`、既定 `ai`）として残す
 - 最後に新しい本文で `last_read` を記録するので、続けて `mr reply` / `mr comments` を実行しても drift 扱いにならない
+- 成功すると、直した行と、まだ返信していない open コメントの ID を出す
 - resolve はしない。`edits` / `replies` はどちらかが空でもよい（両方空はエラー）
 
 ### `mr comment add`（アンカー付きコメントを作る）
@@ -234,7 +249,7 @@ open コメントを **AI 向けに整形した Markdown** で返す（`?status=
 
 **保存はリビジョン履歴を作らない。** 未 ingest のファイルはここで ingest される（`review` へ遷移する）が、
 スナップショットは取らない。リビジョンは AI への受け渡しの記録なので、作成は
-`POST /api/revisions/*path`（Web UI が `mr comments` コマンドのコピー時に叩く）と
+`POST /api/revisions/*path`（Web UI が `mr brief` コマンドを送るとき・コピーするときに叩く）と
 AI の外部編集の取り込み（`SyncExternalEdit`）に限られる。
 
 ### 競合検知（任意・`If-Match`）
@@ -385,7 +400,7 @@ Response: `{ "path": "...", "root": "...", "created": true, "revision": { "id": 
 **リビジョンは保存の記録ではなく、AI への受け渡しの記録である。** `PUT /api/files` は
 リビジョンを作らない（自動保存が数秒ごとに走るため、保存ごとに積むと上限 20 件を
 すぐ使い切り、diff の基準＝AI が最後に読んだ状態が押し出されて消える）。
-Web UI は「`mr comments` コマンドのコピー」時にこのエンドポイントを叩く。
+Web UI は `mr brief` コマンドを送るとき・コピーするときに、このエンドポイントを叩く。
 AI が直接編集した内容は従来どおり自動で取り込まれる（`SyncExternalEdit`）。
 
 | Status | 条件 |
@@ -464,10 +479,9 @@ graph TD
 
 ## AI 向けの使い方
 
-正典本文にレビューマーカーは無い。**推奨は CLI `mr`**: `mr review <path>` で open コメントを読み、
-本文をエディタ/ツールで in-place 更新し、`mr reply <path> <id> '...'` / `mr resolve <path> <id>`
-で対応状況を返す。本文の修正と返信は `mr apply` で 1 回にまとめられる。CLI が使えない環境では HTTP API（`GET /api/review` → 本文を `PUT /api/files`
-→ `POST /api/replies` / `PATCH ...?status=resolved`）で同じことができる。`.vN.md` 等の派生ファイルは作らない。
+正典本文にレビューマーカーは無い。**推奨は CLI `mr`**: `mr brief <path>` で対応が要るコメントと該当箇所の本文を読み、
+`mr apply` で本文の in-place 更新と返信を 1 回で返す。解決は、返信を読んだ人が行う。CLI が使えない環境では HTTP API（`GET /api/review` → 本文を `PUT /api/files`
+→ `POST /api/replies`）で同じことができる。`.vN.md` 等の派生ファイルは作らない。
 
 ## AI セッションへの引き継ぎ
 
@@ -483,7 +497,7 @@ graph TD
 
 ### `POST /api/agents/send/*path?root=<name>`
 
-本文なし。サーバで解決した絶対パスから `mr comments '<path>'` を生成する。
+本文なし。サーバで解決した絶対パスから `mr brief '<path>'` を生成する。
 任意コマンドは受け付けない。応答は `{"sent":true,"command":"...","session_name":"..."}`。
 送れなければ `sent:false` と `reason`（`no_session` / `busy` / `no_terminal` / `send_failed` /
 `unsafe_path`: パスに改行などの制御文字がある）。

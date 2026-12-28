@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 
+	"markdown-reviewer/internal/agent"
 	"markdown-reviewer/internal/reviewstore"
 )
 
@@ -56,8 +57,8 @@ func checkWriteGuard(root, rel, abs string, force bool) error {
 	}
 	return fmt.Errorf(
 		"この文書は最後に読んでから変更されています%s。\n"+
-			"    mr diff %s --since-last-read で確認し、mr comments で読み直してから返信してください。\n"+
+			"    mr brief %s で、変わった箇所と対応が要るコメントを読み直してから、もう一度実行してください。\n"+
 			"    （意図的に無視する場合のみ --force）",
-		detail, rel,
+		detail, agent.ShellQuote(abs),
 	)
 }

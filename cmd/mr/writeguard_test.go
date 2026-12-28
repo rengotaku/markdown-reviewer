@@ -49,8 +49,10 @@ func TestCheckWriteGuard_Drifted_BlocksWithoutForce(t *testing.T) {
 	if err == nil {
 		t.Fatal("checkWriteGuard succeeded despite drift; want a blocking error")
 	}
-	if !strings.Contains(err.Error(), "変更されています") || !strings.Contains(err.Error(), "--force") {
-		t.Errorf("error message = %q, missing expected guidance", err)
+	for _, want := range []string{"変更されています", "--force", "mr brief '" + p + "'"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error message = %q, want it to mention %q", err, want)
+		}
 	}
 }
 

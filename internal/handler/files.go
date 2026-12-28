@@ -465,7 +465,7 @@ func (h *Handler) WriteFile(c *gin.Context) {
 	// MaxRevisions in minutes, evicting the baseline the diff gutter needs —
 	// the state the AI last read. Revisions now mark handoffs to the AI
 	// instead: POST /api/revisions (fired when the user copies the
-	// `mr comments` command) and SyncExternalEdit (the AI's own edits).
+	// `mr brief` command) and SyncExternalEdit (the AI's own edits).
 
 	// Force-inject the AI hint comment so AI clients reading this file
 	// can self-discover the comment-extraction API. Replacing instead of

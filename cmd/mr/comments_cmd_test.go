@@ -72,6 +72,23 @@ func TestCmdComments_StampsLastReadAndPrintsBanner(t *testing.T) {
 	}
 }
 
+// The read that prints the banner also moves last_read to the new body, so a
+// command relative to last_read said "差分はありません" to whoever followed it.
+func TestCmdComments_DiffHintWorksAfterTheRead(t *testing.T) {
+	root := withRoots(t)
+	t.Setenv("REVIEWER_CONFIG_DIR", t.TempDir())
+	rel := setupDoc(t, root, "v0\n")
+	p := filepath.Join(root, rel)
+	if err := os.WriteFile(p, []byte("v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error { return cmdComments([]string{p}) })
+	if err != nil {
+		t.Fatalf("cmdComments: %v", err)
+	}
+	wantIn(t, runPrintedDiff(t, out), "-v0", "+v1")
+}
+
 // TestCmdComments_JSON_BannerGoesToStderr keeps stdout parseable JSON even
 // when a drift banner fires.
 func TestCmdComments_JSON_BannerGoesToStderr(t *testing.T) {
