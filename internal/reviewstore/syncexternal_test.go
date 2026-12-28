@@ -296,3 +296,74 @@ func TestSyncExternalEdit_ExternalAfterAppWrite_Snapshots(t *testing.T) {
 		t.Errorf("author = %q, want external", revs[0].Author)
 	}
 }
+
+// Going back to our own last write from outside is an external edit too, once
+// a different external edit has been recorded in between.
+func TestSyncExternalEdit_ExternalRevertToAppWrite_Snapshots(t *testing.T) {
+	root, rel := setupSyncStore(t)
+	ours := "# doc\n\nsaved by the editor\n"
+	theirs := "# doc\n\nrewritten outside\n"
+	if err := RecordAppWrite(root, rel, ours); err != nil {
+		t.Fatalf("record app write: %v", err)
+	}
+	for _, body := range []string{ours, theirs, ours, theirs, ours} {
+		if _, err := SyncExternalEdit(root, rel, body); err != nil {
+			t.Fatalf("sync: %v", err)
+		}
+	}
+	revs, err := ListRevisions(root, rel)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	// The first body is our own write; each later one is an external edit.
+	if len(revs) != 4 {
+		t.Fatalf("revisions = %d, want 4", len(revs))
+	}
+}
+
+// Same, when the edit in between goes back to the newest revision and so adds
+// no revision of its own.
+func TestSyncExternalEdit_RevertToNewestThenAppWrite_Snapshots(t *testing.T) {
+	root, rel := setupSyncStore(t)
+	revision := "# doc\n\nrevision\n"
+	ours := "# doc\n\nsaved by the editor\n"
+	if _, _, err := AppendRevision(root, rel, "me", revision); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+	if err := RecordAppWrite(root, rel, ours); err != nil {
+		t.Fatalf("record app write: %v", err)
+	}
+	for _, body := range []string{ours, revision, ours} {
+		if _, err := SyncExternalEdit(root, rel, body); err != nil {
+			t.Fatalf("sync: %v", err)
+		}
+	}
+	revs, err := ListRevisions(root, rel)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(revs) != 2 {
+		t.Fatalf("revisions = %d, want 2", len(revs))
+	}
+}
+
+func TestClearAppWrite_KeepsNewerMarker(t *testing.T) {
+	root, rel := setupSyncStore(t)
+	dir, err := EntryDir(root, rel)
+	if err != nil {
+		t.Fatalf("entry dir: %v", err)
+	}
+	if err := RecordAppWrite(root, rel, "old\n"); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	seen := readAppWrite(dir)
+	if err := RecordAppWrite(root, rel, "new\n"); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if err := clearAppWrite(dir, seen); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if got := readAppWrite(dir); got != shortSha("new\n") {
+		t.Fatalf("marker = %q, want the newer save's", got)
+	}
+}

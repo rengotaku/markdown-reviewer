@@ -1,7 +1,6 @@
 .PHONY: install lint-install build build-mr build-frontend run run-binary run-server run-frontend stop status \
 	lint lint-frontend lint-fix format format-check \
 	test test-frontend test-frontend-coverage test-cov test-cov-check test-watch coverage \
-	migrate migrate-diff migrate-apply migrate-hash \
 	check ci clean help release release-preflight release-verify
 
 .DEFAULT_GOAL := help
@@ -146,25 +145,9 @@ ci: lint test-cov-check lint-frontend test-frontend-coverage
 test-frontend-coverage:
 	cd $(FRONTEND_DIR) && npm run test:coverage
 
-## migrate: Apply migrations via GORM AutoMigrate (no atlas required)
-migrate:
-	go run ./cmd/migrate
-
-## migrate-diff: Generate a new migration (requires atlas CLI)
-migrate-diff:
-	atlas migrate diff --env local
-
-## migrate-apply: Apply pending migrations (requires atlas CLI)
-migrate-apply:
-	atlas migrate apply --env local
-
-## migrate-hash: Rehash the migration directory (requires atlas CLI)
-migrate-hash:
-	atlas migrate hash --env local
-
 ## clean: Remove all build artifacts and caches (keeps composed frontend)
 clean:
-	rm -rf $(BIN_DIR)/ $(COVERAGE_FILE) app.db
+	rm -rf $(BIN_DIR)/ $(COVERAGE_FILE)
 	@if [ -d $(FRONTEND_DIR) ]; then rm -rf $(FRONTEND_DIR)/node_modules $(FRONTEND_DIR)/coverage; fi
 	find internal/static/dist -mindepth 1 ! -name '.gitkeep' -delete 2>/dev/null || true
 

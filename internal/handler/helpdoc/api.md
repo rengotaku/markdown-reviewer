@@ -187,6 +187,7 @@ AI が書くコメントは `"ai": true` を付ける（付けないと、`autho
 
 status / body を更新する。ボディは `{ "status": "resolved" }`（`open`/`resolved` のみ）
 または `{ "body": "新しい本文" }`、もしくは両方。いずれも未指定なら 400。
+resolved なコメントの本文は変えられない（409）。同じ要求で `"status": "open"` を指定すれば、再開と本文の修正をまとめて行える。
 
 ## DELETE /api/comments/*path?id=<id>
 

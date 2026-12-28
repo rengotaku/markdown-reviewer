@@ -18,9 +18,6 @@ import (
 
 	"markdown-reviewer/internal/files"
 	"markdown-reviewer/internal/handler"
-	"markdown-reviewer/internal/repository"
-	"markdown-reviewer/internal/service"
-	"markdown-reviewer/internal/testutil"
 )
 
 // setupMultiRootHandler returns a Handler configured with two named roots,
@@ -42,9 +39,7 @@ func setupMultiRootHandler(t *testing.T) (h *handler.Handler, works, rooms strin
 	})
 	require.NoError(t, err)
 
-	repo := repository.NewUserRepository(testutil.NewTestDB(t))
-	svc := service.NewUserService(repo)
-	return handler.NewHandler(svc, roots, nil), worksResolved, roomsResolved
+	return handler.NewHandler(roots, nil), worksResolved, roomsResolved
 }
 
 // setupFilesHandler returns a Handler with a single configured root at a
@@ -59,9 +54,7 @@ func setupFilesHandler(t *testing.T) (*handler.Handler, string) {
 	roots, err := files.NewRoots([]files.RootSpec{{Name: "default", Path: resolved}})
 	require.NoError(t, err)
 
-	repo := repository.NewUserRepository(testutil.NewTestDB(t))
-	svc := service.NewUserService(repo)
-	return handler.NewHandler(svc, roots, nil), resolved
+	return handler.NewHandler(roots, nil), resolved
 }
 
 func TestFiles_List_Empty(t *testing.T) {
@@ -98,9 +91,7 @@ func TestFiles_List_RecursesAndFiltersMarkdown(t *testing.T) {
 }
 
 func TestFiles_List_NotConfigured(t *testing.T) {
-	repo := repository.NewUserRepository(testutil.NewTestDB(t))
-	svc := service.NewUserService(repo)
-	h := handler.NewHandler(svc, nil, nil)
+	h := handler.NewHandler(nil, nil)
 
 	rec := serve(h, httptest.NewRequest(http.MethodGet, "/api/files", nil))
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
@@ -179,6 +170,44 @@ func TestFiles_Read_SymlinkOutsideRoot(t *testing.T) {
 	rec := serve(h, httptest.NewRequest(http.MethodGet, "/api/files/link.md", nil))
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.NotContains(t, rec.Body.String(), "SECRET")
+}
+
+// A .md name must not open another kind of file, even one inside the root.
+func TestFiles_SymlinkToNonMarkdownInsideRoot(t *testing.T) {
+	h, root := setupFilesHandler(t)
+	target := filepath.Join(root, "config.json")
+	require.NoError(t, os.WriteFile(target, []byte("ORIGINAL"), 0o644))
+	require.NoError(t, os.Symlink(target, filepath.Join(root, "link.md")))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "real.md"), []byte("# real"), 0o644))
+	require.NoError(t, os.Symlink(filepath.Join(root, "real.md"), filepath.Join(root, "alias.md")))
+
+	rec := serve(h, httptest.NewRequest(http.MethodGet, "/api/files/link.md", nil))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "ORIGINAL")
+
+	rec = serve(h, httptest.NewRequest(http.MethodPut, "/api/files/link.md", bytes.NewBufferString(`{"content": "x"}`)))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	data, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Equal(t, "ORIGINAL", string(data))
+
+	_, dir := listDir(t, h, "")
+	names := []string{}
+	for _, e := range dir.Entries {
+		names = append(names, e.Name)
+	}
+	assert.ElementsMatch(t, []string{"real.md", "alias.md"}, names)
+	rec = serve(h, httptest.NewRequest(http.MethodGet, "/api/files", nil))
+	assert.NotContains(t, rec.Body.String(), "link.md")
+	assert.Contains(t, rec.Body.String(), "alias.md")
+
+	batch := decodeStatBatch(t, postStatBatch(t, h, []handler.StatBatchTarget{{Path: "link.md"}, {Path: "alias.md"}}))
+	require.Len(t, batch.Results, 2)
+	assert.Equal(t, handler.StatBatchErrBadRequest, batch.Results[0].Error)
+	assert.Empty(t, batch.Results[1].Error)
+
+	rec = serve(h, httptest.NewRequest(http.MethodGet, "/api/files/alias.md", nil))
+	assert.Equal(t, http.StatusOK, rec.Code)
 }
 
 func TestFiles_Write_CreatesNewFile(t *testing.T) {
@@ -311,9 +340,7 @@ func listDir(t *testing.T, h *handler.Handler, rel string) (*httptest.ResponseRe
 
 func TestListDir_NotConfigured(t *testing.T) {
 	t.Parallel()
-	repo := repository.NewUserRepository(testutil.NewTestDB(t))
-	svc := service.NewUserService(repo)
-	h := handler.NewHandler(svc, nil, nil)
+	h := handler.NewHandler(nil, nil)
 
 	rec := serve(h, httptest.NewRequest(http.MethodGet, "/api/dirs", nil))
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
@@ -511,9 +538,7 @@ func setupHubHandler(t *testing.T) (h *handler.Handler, root, outside string) {
 	})
 	require.NoError(t, err)
 
-	repo := repository.NewUserRepository(testutil.NewTestDB(t))
-	svc := service.NewUserService(repo)
-	return handler.NewHandler(svc, roots, nil), root, outside
+	return handler.NewHandler(roots, nil), root, outside
 }
 
 // A top-level symlink child pointing at a real directory must appear in

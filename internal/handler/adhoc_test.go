@@ -163,7 +163,7 @@ func TestAdhoc_Rejects(t *testing.T) {
 }
 
 func TestAdhoc_NotConfigured(t *testing.T) {
-	h := handler.NewHandler(nil, nil, nil)
+	h := handler.NewHandler(nil, nil)
 	rec := postAdhoc(t, h, "/tmp/x.md")
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 }

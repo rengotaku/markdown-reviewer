@@ -54,7 +54,7 @@ jobs:
 
           # Wait for server ready (up to ~10s)
           for _ in $(seq 1 20); do
-            if curl -sSf -o /dev/null http://localhost:18091/api/v1/users; then
+            if curl -sSf -o /dev/null http://localhost:18091/api/config; then
               break
             fi
             sleep 0.5
@@ -73,7 +73,7 @@ jobs:
             fi
           }
           check "/"             200 "SPA index"
-          check "/api/v1/users" 200 "API"
+          check "/api/config"   200 "API"
           check "/users"        200 "SPA fallback"
 
           if [ "$fail" -ne 0 ]; then

@@ -162,6 +162,11 @@ func (h *Handler) statBatchOne(target StatBatchTarget) StatBatchResult {
 		return res
 	}
 
+	if !strings.EqualFold(filepath.Ext(full), markdownExt) {
+		res.Error = StatBatchErrBadRequest
+		return res
+	}
+
 	if _, err := os.Stat(full); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			res.Error = StatBatchErrNotFound

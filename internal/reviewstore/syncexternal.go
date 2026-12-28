@@ -53,16 +53,19 @@ func SyncExternalEdit(root, relPath, rawContent string) (synced bool, err error)
 	// Our own (auto)save, not an external edit (#280): its comments were
 	// already re-anchored on the write path, and snapshotting it here would
 	// put one revision per save back into history under the "external" label.
-	if isAppWrite(dir, shortSha(stripped)) {
+	appWrite := readAppWrite(dir)
+	if appWrite == shortSha(stripped) {
 		return false, nil
 	}
 	if len(revs) == 0 {
-		_, _, aerr := AppendRevision(root, relPath, externalAuthor, stripped)
-		return false, aerr
+		if _, _, aerr := AppendRevision(root, relPath, externalAuthor, stripped); aerr != nil {
+			return false, aerr
+		}
+		return false, clearAppWrite(dir, appWrite)
 	}
 	newest := revs[len(revs)-1]
 	if newest.Sha == shortSha(stripped) {
-		return false, nil
+		return false, clearAppWrite(dir, appWrite)
 	}
 
 	review, err := ReadReview(root, relPath)
@@ -81,6 +84,11 @@ func SyncExternalEdit(root, relPath, rawContent string) (synced bool, err error)
 		// synced=moved so the partial write is not misreported as "nothing
 		// happened". The next call retries the append (sha still drifts).
 		return moved, aerr
+	}
+	// The file has moved on from our own last write. Forget it, so that an
+	// external edit back to that same content is recorded too.
+	if cerr := clearAppWrite(dir, appWrite); cerr != nil {
+		return true, cerr
 	}
 	return true, nil
 }

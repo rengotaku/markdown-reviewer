@@ -613,3 +613,36 @@ func TestReviewMarkdown_D3_PartialOrphanIsCalledOutInline(t *testing.T) {
 	md := rec.Body.String()
 	assert.Contains(t, md, "## c-001 [inline] ## トークンの期限 (L5), ⚠ orphan（対象テキストが見つかりません）\n\n")
 }
+
+// Reopening and editing in one request works; editing alone stays refused, and
+// a refused request changes nothing.
+func TestUpdateComment_ReopenAndEditTogether(t *testing.T) {
+	useTempReviewStore(t)
+	h, root := setupFilesHandler(t)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "doc.md"), []byte("# doc\n"), 0o644))
+	require.Equal(t, http.StatusOK, serve(h, httptest.NewRequest(http.MethodPost, "/api/ingest/doc.md", nil)).Code)
+	rec := postJSON(t, h, http.MethodPost, "/api/comments/doc.md", handler.CreateCommentRequest{Scope: "global", Body: "before"})
+	require.Equal(t, http.StatusCreated, rec.Code)
+
+	patch := func(status, body string) (int, handler.CommentJSON) {
+		rec := postJSON(t, h, http.MethodPatch, "/api/comments/doc.md?id=c-001", handler.UpdateRequest{Status: status, Body: body})
+		var got handler.CommentJSON
+		_ = json.NewDecoder(rec.Body).Decode(&got)
+		return rec.Code, got
+	}
+
+	code, got := patch("resolved", "edited while closing")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "resolved", got.Status)
+	assert.Equal(t, "edited while closing", got.Body)
+
+	code, _ = patch("", "refused")
+	assert.Equal(t, http.StatusConflict, code)
+	code, _ = patch("resolved", "refused")
+	assert.Equal(t, http.StatusConflict, code)
+
+	code, got = patch("open", "after")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "open", got.Status)
+	assert.Equal(t, "after", got.Body)
+}

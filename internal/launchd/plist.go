@@ -53,8 +53,6 @@ const plistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
         <string>__REVIEW_ROOTS__</string>
         <key>REVIEW_ROOT</key>
         <string>__REVIEW_ROOT__</string>
-        <key>DATABASE_DSN</key>
-        <string>:memory:</string>
     </dict>
 
     <key>RunAtLoad</key>

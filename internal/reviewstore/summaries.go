@@ -1,7 +1,6 @@
 package reviewstore
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -41,22 +40,16 @@ func ReadSummaries(root, relPath string) ([]Summary, error) {
 	}
 	defer func() { _ = f.Close() }()
 	var out []Summary
-	sc := bufio.NewScanner(f)
-	// A summary is a whole reply and can exceed bufio's default 64 KiB cap.
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 {
-			continue
-		}
+	err = eachLine(f, func(line []byte) error {
 		var s Summary
-		if err := json.Unmarshal(line, &s); err != nil {
-			return nil, fmt.Errorf("reviewstore: parse summaries line: %w", err)
+		if uerr := json.Unmarshal(line, &s); uerr != nil {
+			return fmt.Errorf("reviewstore: parse summaries line: %w", uerr)
 		}
 		out = append(out, s)
-	}
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("reviewstore: read summaries: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

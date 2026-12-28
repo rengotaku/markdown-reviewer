@@ -14,7 +14,6 @@
 package reviewstore
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -268,23 +267,16 @@ func readRevisions(path string) ([]Revision, error) {
 	defer func() { _ = f.Close() }()
 
 	var out []Revision
-	sc := bufio.NewScanner(f)
-	// Snapshots hold whole-document content, which can exceed bufio's default
-	// 64 KiB token cap; grow the buffer so large markdown files still parse.
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
+	err = eachLine(f, func(line []byte) error {
 		var r Revision
-		if err := json.Unmarshal([]byte(line), &r); err != nil {
-			return nil, fmt.Errorf("reviewstore: parse history line: %w", err)
+		if uerr := json.Unmarshal(line, &r); uerr != nil {
+			return fmt.Errorf("reviewstore: parse history line: %w", uerr)
 		}
 		out = append(out, r)
-	}
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("reviewstore: read history: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -482,13 +474,25 @@ func RecordAppWrite(root, relPath, content string) error {
 	return atomicWrite(filepath.Join(dir, appWriteFile), []byte(shortSha(StripAIHint(content))))
 }
 
-// isAppWrite reports whether `strippedSha` is the content this app last wrote
-// itself. A missing or unreadable marker means "assume external" — the
-// conservative answer, since it only costs an extra snapshot.
-func isAppWrite(dir, strippedSha string) bool {
+// clearAppWrite drops the RecordAppWrite marker if it still reads seen, so a
+// save that landed since the caller read it keeps its own marker.
+func clearAppWrite(dir, seen string) error {
+	if seen == "" || readAppWrite(dir) != seen {
+		return nil
+	}
+	if err := os.Remove(filepath.Join(dir, appWriteFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("reviewstore: clear app write: %w", err)
+	}
+	return nil
+}
+
+// readAppWrite returns the short sha of the content this app last wrote
+// itself. A missing or unreadable marker yields "", which means "assume
+// external" — the conservative answer, since it only costs an extra snapshot.
+func readAppWrite(dir string) string {
 	raw, err := os.ReadFile(filepath.Join(dir, appWriteFile))
 	if err != nil {
-		return false
+		return ""
 	}
-	return strings.TrimSpace(string(raw)) == strippedSha
+	return strings.TrimSpace(string(raw))
 }

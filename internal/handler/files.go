@@ -161,6 +161,13 @@ func (h *Handler) ListFiles(c *gin.Context) {
 		if rerr != nil {
 			return rerr
 		}
+		if d.Type()&os.ModeSymlink != 0 {
+			// Leave out links the read endpoint would refuse to open.
+			target, terr := resolver.Resolve(rel)
+			if terr != nil || !strings.EqualFold(filepath.Ext(target), markdownExt) {
+				return nil
+			}
+		}
 		entries = append(entries, FileEntry{
 			Path:     filepath.ToSlash(rel),
 			Size:     info.Size(),
@@ -269,6 +276,9 @@ func (h *Handler) ListDir(c *gin.Context) {
 				continue
 			}
 			isDir = stat.IsDir()
+			if !isDir && !strings.EqualFold(filepath.Ext(resolvedChild), markdownExt) {
+				continue
+			}
 			modified = stat.ModTime().UTC().Format(time.RFC3339)
 		} else if info, ierr := item.Info(); ierr == nil {
 			modified = info.ModTime().UTC().Format(time.RFC3339)
@@ -591,6 +601,11 @@ func (h *Handler) resolveRequest(c *gin.Context) (full, rel, name string, ok boo
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		}
+		return "", "", "", false
+	}
+	// A .md symlink may point at another kind of file inside the root.
+	if !strings.EqualFold(filepath.Ext(full), markdownExt) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "only .md files supported"})
 		return "", "", "", false
 	}
 	return full, filepath.ToSlash(rel), name, true

@@ -2,7 +2,7 @@
 //
 // Run() is split out of cmd/server/main.go so the same lifecycle can be
 // reused from a cobra subcommand: main() handles signal wiring, while Run()
-// owns config loading, DB setup, HTTP listener, and graceful shutdown.
+// owns config loading, HTTP listener, and graceful shutdown.
 package server
 
 import (
@@ -15,19 +15,13 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/glebarez/sqlite"
 	"github.com/lmittmann/tint"
 	"github.com/sethvargo/go-envconfig"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	"markdown-reviewer/internal/agentsetup"
 	"markdown-reviewer/internal/events"
 	"markdown-reviewer/internal/files"
 	"markdown-reviewer/internal/handler"
-	"markdown-reviewer/internal/model"
-	"markdown-reviewer/internal/repository"
-	"markdown-reviewer/internal/service"
 	"markdown-reviewer/internal/static"
 )
 
@@ -36,9 +30,7 @@ type Config struct {
 	// Host is the address to listen on. Empty (the default) means loopback
 	// only: the API has no authentication, so nothing beyond this machine
 	// should reach it unless the operator opts in (e.g. HOST=0.0.0.0).
-	Host        string `env:"HOST"`
-	DatabaseDSN string `env:"DATABASE_DSN,default=app.db"`
-	JWTSecret   string `env:"JWT_SECRET,default=change-me-in-production"`
+	Host string `env:"HOST"`
 	// ReviewRoots is a JSON array of {name, path} entries describing every
 	// directory the /api/files endpoints will browse. Takes precedence over
 	// the legacy single REVIEW_ROOT when both are set.
@@ -57,14 +49,13 @@ type Config struct {
 	// carry their own per-root allow_symlink_hub flag.
 	ReviewAllowSymlinkHub bool          `env:"REVIEW_ALLOW_SYMLINK_HUB"`
 	ShutdownTimeout       time.Duration `env:"SHUTDOWN_TIMEOUT,default=10s"`
-	JWTTTL                time.Duration `env:"JWT_TTL,default=24h"`
 }
 
 // Run boots the API server and blocks until ctx is canceled (graceful
 // shutdown, returns nil) or the underlying http.Server returns a fatal
 // error (returns that error).
 //
-// Resource ownership — logger / DB / HTTP server — is intentionally kept
+// Resource ownership — logger / HTTP server — is intentionally kept
 // inside Run() so cobra integrations don't have to thread anything in:
 //
 //	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -78,22 +69,9 @@ func Run(ctx context.Context) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	db, err := gorm.Open(sqlite.Open(cfg.DatabaseDSN), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
-	})
-	if err != nil {
-		return fmt.Errorf("connect database: %w", err)
-	}
-	if err = db.AutoMigrate(&model.User{}); err != nil {
-		return fmt.Errorf("migrate database: %w", err)
-	}
-
 	if os.Getenv("APP_ENV") == "production" {
 		gin.SetMode(gin.ReleaseMode)
 	}
-
-	repo := repository.NewUserRepository(db)
-	svc := service.NewUserService(repo)
 
 	roots, err := buildRoots(cfg)
 	if err != nil {
@@ -132,7 +110,7 @@ func Run(ctx context.Context) error {
 		}()
 	}
 
-	h := handler.NewHandler(svc, roots, hub)
+	h := handler.NewHandler(roots, hub)
 	h.SetAgentSender(agentsetup.NewPersistentService())
 	if adhocDirHook != nil {
 		h.SetAdhocDirHook(adhocDirHook)
