@@ -40,8 +40,9 @@
 // fresh human replies on existing threads.
 //
 // `mr brief`/`comments`/`review` stamp last_read.json on every successful read
-// (sha + id of the revision read + timestamp, #322) and print a "本文が変わって
-// います" banner above their normal output whenever the body has drifted
+// (sha + id of the revision holding that body, or of the newest one when none
+// does + timestamp, #322) and print a "本文が変わっています" banner above
+// their normal output whenever the body has drifted
 // since the previous stamp. `mr reply`/`resolve`/`reopen` refuse to write
 // (exit 1) when that same drift is detected, so a stale reading of the
 // document cannot silently reply to or resolve text that has since changed
