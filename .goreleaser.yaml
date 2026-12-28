@@ -69,7 +69,7 @@ homebrew_casks:
       起動例:
         REVIEW_ROOT=$HOME/notes markdown-review-server
       コメントの読み書き (AI 向け CLI):
-        mr inbox / mr review <path> / mr reply / mr resolve
+        mr inbox / mr brief <path> / mr apply <path>
     # Unsigned binaries: strip the quarantine attribute so Gatekeeper
     # doesn't block the first run.
     #
