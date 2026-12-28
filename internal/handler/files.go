@@ -161,6 +161,13 @@ func (h *Handler) ListFiles(c *gin.Context) {
 		if rerr != nil {
 			return rerr
 		}
+		if d.Type()&os.ModeSymlink != 0 {
+			// Leave out links the read endpoint would refuse to open.
+			target, terr := resolver.Resolve(rel)
+			if terr != nil || !strings.EqualFold(filepath.Ext(target), markdownExt) {
+				return nil
+			}
+		}
 		entries = append(entries, FileEntry{
 			Path:     filepath.ToSlash(rel),
 			Size:     info.Size(),
@@ -269,6 +276,9 @@ func (h *Handler) ListDir(c *gin.Context) {
 				continue
 			}
 			isDir = stat.IsDir()
+			if !isDir && !strings.EqualFold(filepath.Ext(resolvedChild), markdownExt) {
+				continue
+			}
 			modified = stat.ModTime().UTC().Format(time.RFC3339)
 		} else if info, ierr := item.Info(); ierr == nil {
 			modified = info.ModTime().UTC().Format(time.RFC3339)

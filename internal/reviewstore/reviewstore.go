@@ -474,21 +474,25 @@ func RecordAppWrite(root, relPath, content string) error {
 	return atomicWrite(filepath.Join(dir, appWriteFile), []byte(shortSha(StripAIHint(content))))
 }
 
-// clearAppWrite drops the RecordAppWrite marker.
-func clearAppWrite(dir string) error {
+// clearAppWrite drops the RecordAppWrite marker if it still reads seen, so a
+// save that landed since the caller read it keeps its own marker.
+func clearAppWrite(dir, seen string) error {
+	if seen == "" || readAppWrite(dir) != seen {
+		return nil
+	}
 	if err := os.Remove(filepath.Join(dir, appWriteFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("reviewstore: clear app write: %w", err)
 	}
 	return nil
 }
 
-// isAppWrite reports whether `strippedSha` is the content this app last wrote
-// itself. A missing or unreadable marker means "assume external" — the
-// conservative answer, since it only costs an extra snapshot.
-func isAppWrite(dir, strippedSha string) bool {
+// readAppWrite returns the short sha of the content this app last wrote
+// itself. A missing or unreadable marker yields "", which means "assume
+// external" — the conservative answer, since it only costs an extra snapshot.
+func readAppWrite(dir string) string {
 	raw, err := os.ReadFile(filepath.Join(dir, appWriteFile))
 	if err != nil {
-		return false
+		return ""
 	}
-	return strings.TrimSpace(string(raw)) == strippedSha
+	return strings.TrimSpace(string(raw))
 }

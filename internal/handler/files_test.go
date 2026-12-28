@@ -191,6 +191,16 @@ func TestFiles_SymlinkToNonMarkdownInsideRoot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ORIGINAL", string(data))
 
+	_, dir := listDir(t, h, "")
+	names := []string{}
+	for _, e := range dir.Entries {
+		names = append(names, e.Name)
+	}
+	assert.ElementsMatch(t, []string{"real.md", "alias.md"}, names)
+	rec = serve(h, httptest.NewRequest(http.MethodGet, "/api/files", nil))
+	assert.NotContains(t, rec.Body.String(), "link.md")
+	assert.Contains(t, rec.Body.String(), "alias.md")
+
 	batch := decodeStatBatch(t, postStatBatch(t, h, []handler.StatBatchTarget{{Path: "link.md"}, {Path: "alias.md"}}))
 	require.Len(t, batch.Results, 2)
 	assert.Equal(t, handler.StatBatchErrBadRequest, batch.Results[0].Error)
