@@ -24,9 +24,9 @@ import (
 //
 // BaseSha, Handoffs and Summary come from someone other than the session: they
 // answer from `mr brief --json` and cannot look anything up (#463). BaseSha is
-// the body they were given, Handoffs the comments they could not answer.
+// the packetVersion they were given, Handoffs the comments they could not answer.
 type applyInput struct { //nolint:govet // the field order is the order `mr brief --json` has a model write them in
-	BaseSha  string         `json:"base_sha"`
+	BaseSha  *string        `json:"base_sha,omitempty"`
 	Edits    []applyEdit    `json:"edits"`
 	Replies  []applyReply   `json:"replies"`
 	Handoffs []applyHandoff `json:"handoffs"`
@@ -103,7 +103,7 @@ EOF
 
 mr brief --json を渡した別の担当の返答には、次の欄も入る（自分で対応するときは書かない）。
 
-- base_sha: 渡した本文の版。その後に本文が変わっていると止まる
+- base_sha: 作業票の版。作業票の値をそのまま書く。作った後に本文か、渡したコメントが変わっていると止まる。渡したコメントへの返答が欠けていても止まる
 - handoffs: 応えられないコメント。{"id": "c-002", "note": "調べること・すること"} の形で書く。返信済みには数えず、次の mr brief にまた出る
 - summary: 対応のまとめ。結果の先頭に出す
 `
@@ -146,10 +146,12 @@ func cmdApply(args []string) error {
 		return err
 	}
 	force := flags["force"] != ""
-	if in.BaseSha == "" {
+	document := reviewstore.StripAIHint(string(raw))
+	pending := in.pendingReplies()
+	if in.BaseSha == nil {
 		err = checkWriteGuard(root, rel, abs, force)
-	} else if !force && in.BaseSha != reviewstore.ShortSha(reviewstore.StripAIHint(string(raw))) {
-		err = errors.New("base_sha の版から本文が変わっています（何も書き込んでいません）。mr brief --json で作り直してください")
+	} else if !force {
+		err = checkPacketVersion(root, rel, *in.BaseSha, document, pending)
 	}
 	if err != nil {
 		return err
@@ -159,11 +161,13 @@ func cmdApply(args []string) error {
 		author = "ai"
 	}
 
-	updated, placed, err := applyEdits(string(raw), in.Edits)
+	// Only below the hint, which is not in what was handed out: a phrase the
+	// two share must not make old ambiguous, nor the hint be what it finds.
+	edited, placed, err := applyEdits(document, in.Edits)
 	if err != nil {
 		return err
 	}
-	pending := in.pendingReplies()
+	updated := string(raw[:len(raw)-len(document)]) + edited
 	if err := validateReplyTargets(root, rel, pending); err != nil {
 		return err
 	}
@@ -185,7 +189,7 @@ func cmdApply(args []string) error {
 		reply := reviewstore.Reply{Author: author, AI: true, Date: date, Body: r.body, Handoff: r.handoff}
 		// A reply none of the edits answer did not change the body, even if
 		// another reply of the same call did.
-		if lines := editLinesFor(r.id, string(raw), updated, in.Edits, placed); revID != "" && len(lines) > 0 {
+		if lines := editLinesFor(r.id, document, edited, in.Edits, placed); revID != "" && len(lines) > 0 {
 			reply.RevID = revID
 			reply.EditLines = lines
 		}
@@ -195,7 +199,7 @@ func cmdApply(args []string) error {
 	}
 	// With a BaseSha the writer is not the one last_read is about: leaving it
 	// alone is what shows the session these edits in its next `mr brief`.
-	if in.BaseSha == "" {
+	if in.BaseSha == nil {
 		recordLastReadWarn(root, rel, updated)
 	}
 
@@ -298,6 +302,11 @@ func readApplyInput(src string) (applyInput, error) {
 	}
 	if len(in.Edits) == 0 && len(in.Replies) == 0 && len(in.Handoffs) == 0 {
 		return applyInput{}, errors.New("apply の入力に edits も replies もありません")
+	}
+	// Taken for the session's own, the answer would count as its read and hide
+	// the edits from it. A null base_sha decodes to nil like a missing one.
+	if in.BaseSha == nil && (in.Handoffs != nil || in.Summary != "" || bytes.Contains(data, []byte(`"base_sha"`))) {
+		return applyInput{}, errors.New("base_sha がありません（何も書き込んでいません）。handoffs と summary は作業票への返答で使うもので、作業票の base_sha をそのまま書く必要があります")
 	}
 	return in, nil
 }

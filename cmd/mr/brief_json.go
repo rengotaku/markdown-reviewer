@@ -73,19 +73,21 @@ const packetHowTo = `あなたは Markdown 文書のレビューコメントに�
 // see in its next `mr brief` whatever they change.
 func printPacket(abs, content string, comments []reviewstore.Comment) error {
 	document := reviewstore.StripAIHint(content)
+	waiting := waitingComments(comments)
+	base := packetVersion(document, waiting)
 	p := briefPacket{
 		HowTo:    packetHowTo,
 		Path:     abs,
 		Document: document,
 		Comments: []packetComment{},
 		Answer: applyInput{
-			BaseSha:  reviewstore.ShortSha(document),
+			BaseSha:  &base,
 			Edits:    []applyEdit{},
 			Replies:  []applyReply{},
 			Handoffs: []applyHandoff{},
 		},
 	}
-	for _, c := range waitingComments(comments) {
+	for _, c := range waiting {
 		pc := packetComment{
 			ID:       c.ID,
 			Location: reviewstore.CommentLocation(document, c), // lines of what is handed out, without the hint

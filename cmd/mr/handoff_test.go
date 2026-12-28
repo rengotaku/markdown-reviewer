@@ -70,7 +70,7 @@ func TestPacket_CarriesAllThatAnsweringNeeds(t *testing.T) {
 	if g := p.Comments[1]; g.Location != "全体" || len(g.Target) != 0 {
 		t.Errorf("c-003 = %+v, want a comment on the whole document", g)
 	}
-	if p.Answer.BaseSha == "" || len(p.Answer.Replies) != 2 ||
+	if p.Answer.BaseSha == nil || len(p.Answer.Replies) != 2 ||
 		p.Answer.Replies[0].ID != "c-001" || p.Answer.Replies[1].ID != "c-003" {
 		t.Errorf("answer = %+v, want base_sha and one empty reply per comment", p.Answer)
 	}
@@ -201,7 +201,7 @@ func TestApplyBaseSha_ComparesWithTheBodyHandedOut(t *testing.T) {
 
 	save(saved + "\n追記。\n")
 	_, err := applyAnswer(t, abs, in)
-	if err == nil || !strings.Contains(err.Error(), "base_sha") {
+	if err == nil || !strings.Contains(err.Error(), "本文が変わっています") {
 		t.Fatalf("err = %v, want the stale answer refused", err)
 	}
 	if got := readBody(t, abs); got != saved+"\n追記。\n" {
@@ -222,12 +222,140 @@ func TestApplyBaseSha_ComparesWithTheBodyHandedOut(t *testing.T) {
 
 func TestApplyBaseSha_ForceOverridesTheComparison(t *testing.T) {
 	abs, _ := setupBrief(t, packetBody, onText("c-001", "1 時間", "短くないか"))
-	in := applyInput{BaseSha: "stale", Replies: []applyReply{{ID: "c-001", Body: "確認しました"}}}
+	stale := "stale"
+	in := applyInput{BaseSha: &stale, Replies: []applyReply{{ID: "c-001", Body: "確認しました"}}}
 	if _, err := applyAnswer(t, abs, in); err == nil {
 		t.Fatal("a stale base_sha must be refused without --force")
 	}
 	if _, err := applyAnswer(t, abs, in, "--force"); err != nil {
 		t.Errorf("--force: %v", err)
+	}
+}
+
+// A person may touch a comment while the answer is being written. The answer
+// does not cover that, so filing it would mark as answered what nobody read.
+func TestApplyBaseSha_RefusesAnAnswerToACommentThatMovedOn(t *testing.T) {
+	changes := map[string]func(rel string) error{
+		"a reply was added": func(rel string) error {
+			_, err := reviewstore.AddReply("works", rel, "c-001", reviewstore.Reply{Author: "human", Body: "3 時間では？"})
+			return err
+		},
+		"it was reworded": func(rel string) error {
+			_, err := reviewstore.UpdateComment("works", rel, "c-001", "", "長くないか")
+			return err
+		},
+		"it was resolved": func(rel string) error {
+			_, err := reviewstore.UpdateCommentStatus("works", rel, "c-001", reviewstore.StatusResolved)
+			return err
+		},
+		"it was deleted": func(rel string) error { return reviewstore.DeleteComment("works", rel, "c-001") },
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			abs, rel := setupBrief(t, packetBody, onText("c-001", "1 時間", "短くないか"))
+			in := readPacket(t, abs).Answer
+			in.Edits = []applyEdit{edit("1 時間", "2 時間", "c-001")}
+			in.Replies[0].Body = "2 時間にしました"
+			if err := change(rel); err != nil {
+				t.Fatal(err)
+			}
+			_, err := applyAnswer(t, abs, in)
+			if err == nil || !strings.Contains(err.Error(), "コメント c-001 が変わっています") {
+				t.Fatalf("err = %v, want the late answer refused", err)
+			}
+			if got := readBody(t, abs); got != packetBody {
+				t.Errorf("body changed by a refused answer: %q", got)
+			}
+		})
+	}
+}
+
+// Another comment arriving meanwhile is no reason to throw the answer away; it
+// is reported as still waiting.
+func TestApplyBaseSha_AcceptsAnAnswerWhenAnotherCommentArrived(t *testing.T) {
+	abs, rel := setupBrief(t, packetBody, onText("c-001", "1 時間", "短くないか"))
+	in := readPacket(t, abs).Answer
+	in.Replies[0].Body = "実測です"
+	if _, err := reviewstore.AddComment("works", rel, onText("c-002", "未定", "決めて")); err != nil {
+		t.Fatal(err)
+	}
+	out, err := applyAnswer(t, abs, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantIn(t, out, "c-002")
+
+	in.Replies = append(in.Replies, applyReply{ID: "c-002", Body: "見ていないのに返信"})
+	stale := readPacket(t, abs).Answer // hands out c-002 only
+	in.BaseSha = stale.BaseSha
+	if _, err := applyAnswer(t, abs, in); err == nil || !strings.Contains(err.Error(), `"c-001" は作業票にありません`) {
+		t.Errorf("err = %v, want a reply outside the packet refused", err)
+	}
+}
+
+func TestApplyBaseSha_RefusesAnAnswerThatSkipsAComment(t *testing.T) {
+	abs, rel := setupBrief(t, packetBody, onText("c-001", "1 時間", "短くないか"), onText("c-002", "未定", "決めて"))
+	in := readPacket(t, abs).Answer
+	in.Edits = []applyEdit{edit("1 時間", "2 時間", "c-001")}
+	in.Replies = []applyReply{{ID: "c-001", Body: "2 時間にしました"}}
+	_, err := applyAnswer(t, abs, in)
+	if err == nil || !strings.Contains(err.Error(), "コメント c-002 への返答がありません") {
+		t.Fatalf("err = %v, want the skipped comment named", err)
+	}
+	if got := readBody(t, abs); got != packetBody {
+		t.Errorf("body changed by a refused answer: %q", got)
+	}
+	if c, _, _ := lookupComment(rel, "c-001"); len(c.Replies) != 0 {
+		t.Errorf("replies = %+v, want none", c.Replies)
+	}
+}
+
+// Without its version the answer would pass for the session's own and count as
+// its read, hiding the edits from it.
+func TestApply_RefusesAPacketAnswerWithoutItsVersion(t *testing.T) {
+	const edits = `"edits": [{"old": "1 時間", "new": "2 時間"}], "replies": [{"id": "c-001", "body": "はい"}]`
+	for name, body := range map[string]string{
+		"left out, with handoffs": `{` + edits + `, "handoffs": []}`,
+		"left out, with summary":  `{` + edits + `, "summary": "1 件を直しました"}`,
+		"null":                    `{"base_sha": null, ` + edits + `}`,
+		"empty":                   `{"base_sha": "", ` + edits + `}`,
+		"blank":                   `{"base_sha": " ", ` + edits + `}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			abs, _ := setupBrief(t, packetBody, onText("c-001", "1 時間", "短くないか"))
+			_, err := captureStdout(t, func() error { return cmdApply([]string{abs, writeApplyJSON(t, body)}) })
+			if err == nil || !strings.Contains(err.Error(), "base_sha") {
+				t.Fatalf("err = %v, want it to ask for base_sha", err)
+			}
+			if got := readBody(t, abs); got != packetBody {
+				t.Errorf("body changed by a refused answer: %q", got)
+			}
+		})
+	}
+}
+
+// The hint is on top of the file but not in the packet: old has to be unique
+// in the document only, and can never reach the hint.
+func TestApply_LooksForOldBelowTheHint(t *testing.T) {
+	const doc = "# 手順\n\nまず mr brief を使う。\n"
+	abs, rel := setupBrief(t, packetHint+doc, onText("c-001", "mr brief", "オプションも"))
+	in := readPacket(t, abs).Answer
+	in.Edits = []applyEdit{edit("mr brief", "mr brief --json", "c-001")}
+	in.Replies[0].Body = "足しました"
+	if _, err := applyAnswer(t, abs, in); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readBody(t, abs), packetHint+strings.Replace(doc, "mr brief", "mr brief --json", 1); got != want {
+		t.Errorf("file = %q, want %q", got, want)
+	}
+	lines := lastReplyOf(t, rel, "c-001").EditLines
+	if len(lines) != 1 || *lines[0].Old != [2]int{3, 3} || *lines[0].New != [2]int{3, 3} {
+		t.Errorf("edit lines = %+v, want line 3 of the document", lines)
+	}
+
+	hintOnly := applyInput{Edits: []applyEdit{edit("CLI(推奨)", "x")}}
+	if _, err := applyAnswer(t, abs, hintOnly, "--force"); err == nil || !strings.Contains(err.Error(), "見つかりません") {
+		t.Errorf("err = %v, want the hint out of reach", err)
 	}
 }
 
@@ -276,6 +404,7 @@ func TestHandoff_CarriesThePartThatWasFixed(t *testing.T) {
 	abs, rel := setupBrief(t, packetBody,
 		onText("c-001", "1 時間", "短くないか"), onText("c-002", "未定", "S3 にして、チケットにも書いて"))
 	in := applyInput{
+		BaseSha:  readPacket(t, abs).Answer.BaseSha,
 		Edits:    []applyEdit{edit("<未定>", "S3", "c-002")},
 		Replies:  []applyReply{{ID: "c-001", Body: "このままで足ります"}},
 		Handoffs: []applyHandoff{{ID: "c-002", Note: "本文は S3 に直した。残り: チケットに書く"}},
@@ -317,18 +446,18 @@ func TestHandoff_RefusesTargetsItCannotReach(t *testing.T) {
 		want string
 	}{
 		"empty note":         {applyInput{Handoffs: note("c-001", " \n")}, "note が空"},
-		"unknown comment":    {applyInput{Handoffs: note("c-999", "調べる")}, "がありません"},
-		"resolved comment":   {applyInput{Handoffs: note("c-002", "調べる")}, "resolved"},
+		"unknown comment":    {applyInput{Replies: reply, Handoffs: note("c-999", "調べる")}, "作業票にありません"},
+		"resolved comment":   {applyInput{Replies: reply, Handoffs: note("c-002", "調べる")}, "作業票にありません"},
 		"also replied to":    {applyInput{Replies: reply, Handoffs: note("c-001", "調べる")}, "2 つあります"},
 		"handed on twice":    {applyInput{Handoffs: append(note("c-001", "a"), note("c-001", "b")...)}, "2 つあります"},
-		"nothing but a base": {applyInput{BaseSha: "x", Summary: "何もしない"}, "edits も replies も"},
+		"nothing but a base": {applyInput{Summary: "何もしない"}, "edits も replies も"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			abs, rel := setupApplyDoc(t)
-			tc.in.Edits = nil
+			tc.in.BaseSha = readPacket(t, abs).Answer.BaseSha
 			if len(tc.in.Handoffs) > 0 {
-				tc.in.Edits = []applyEdit{edit("Bravo line", "Bravo 2")}
+				tc.in.Edits = []applyEdit{edit("Bravo line", "Bravo 2", tc.in.Handoffs[0].ID)}
 			}
 			_, err := applyAnswer(t, abs, tc.in)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
