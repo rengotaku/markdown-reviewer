@@ -15,6 +15,7 @@ import { SlashCommand } from "./extensions/SlashCommand";
 import { MarkdownPaste } from "./extensions/MarkdownPaste";
 import { CommentHighlight } from "./extensions/CommentHighlight";
 import { DiffGutter } from "./extensions/DiffGutter";
+import { AiEditMarks } from "./extensions/AiEditMarks";
 import { LineNumberGutter } from "./extensions/LineNumberGutter";
 import { BlankLines } from "./extensions/BlankLines";
 import { ExternalLinkDecoration } from "./extensions/ExternalLinkDecoration";
@@ -150,6 +151,7 @@ export function TiptapEditor() {
       MarkdownPaste,
       CommentHighlight,
       DiffGutter,
+      AiEditMarks,
       LineNumberGutter,
       BlankLines,
       ExternalLinkDecoration,

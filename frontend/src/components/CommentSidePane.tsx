@@ -46,6 +46,8 @@ import { CommentAuthor } from "./CommentAuthor";
 import { TurnHeader } from "./thread/TurnHeader";
 import { CollapsedTurnsRow, UnreadDivider } from "./thread/ThreadMarkers";
 import { AiEditSummary } from "./thread/AiEditSummary";
+import { ThreadEditContext } from "@/hooks/useThreadEdit";
+import { documentLine, editReplyOf } from "@/utils/editReply";
 import { useThreadReadState } from "@/hooks/useThreadReadState";
 import { formatTurnTime } from "@/utils/turnTime";
 import { CommentId } from "./CommentId";
@@ -60,7 +62,7 @@ import { AiWaitingIndicator } from "./thread/AiWaitingIndicator";
 import { UnsentChip } from "./thread/UnsentChip";
 import { useUIStore } from "@/hooks/useUIStore";
 import { insertQuote } from "@/utils/quoteReply";
-import { useThreadKeyNav } from "../hooks/useThreadKeyNav";
+import { useThreadActionKeys, useThreadKeyNav } from "../hooks/useThreadKeyNav";
 import {
   countByTurn,
   matchesTurn,
@@ -468,6 +470,10 @@ interface Props {
    *  editor cannot place; these join the orphan bucket here rather than
    *  falling out of the pane entirely. */
   unresolvedIds?: ReadonlySet<string>;
+  /** Lines the AI hint takes at the top of the file (see documentLine). */
+  hintLines?: number;
+  /** The pane is on screen: E and R act on the open thread only then (#453). */
+  active?: boolean;
   /** New AI replies per comment id since that work began (#360). */
   agentNewReplies?: ReadonlyMap<string, number>;
   /** Turn count per open comment id that send handed over (#366, #424); null
@@ -555,6 +561,8 @@ export function CommentSidePane({
   selectedId,
   revealRequest = null,
   unresolvedIds = EMPTY_IDS,
+  hintLines = 0,
+  active = true,
   agentNewReplies = NO_NEW_REPLIES,
   agentSentIds = null,
   agentSentAt = null,
@@ -568,6 +576,7 @@ export function CommentSidePane({
     }),
     [agentNewReplies, agentSentIds, agentSentAt]
   );
+  const threadEdit = useContext(ThreadEditContext);
   const canCopyLink = Boolean(root && filePath);
   const handleCopyLink = async (id: string) => {
     if (!root || !filePath) return;
@@ -635,8 +644,13 @@ export function CommentSidePane({
   // into separate nodes). Trusting only the flag left those comments in
   // `anchored` with no position to place them at — no card, no badge, no
   // above/below count: they vanished with the header still counting them.
+  // #453, #426: a comment whose text the AI's reply removed or rewrote is not
+  // lost — the edit says where it was — so it stays in the list to be
+  // confirmed like any other.
   const hasNoLiveAnchor = useCallback(
-    (c: CommentJSON) => c.orphan || unresolvedIds.has(c.id),
+    (c: CommentJSON) =>
+      (c.orphan || unresolvedIds.has(c.id)) &&
+      (c.scope === "global" || editReplyOf(c) === null),
     [unresolvedIds]
   );
   // #333: in document order. The API returns comments in the order they were
@@ -650,12 +664,11 @@ export function CommentSidePane({
     () =>
       visible
         .filter((c) => !(c.scope === "global" || hasNoLiveAnchor(c)))
-        .sort(
-          (a, b) =>
-            (a.context?.line_range[0] ?? Infinity) -
-            (b.context?.line_range[0] ?? Infinity)
-        ),
-    [visible, hasNoLiveAnchor]
+        .map((c) => ({ c, line: documentLine(c, hintLines) }))
+        // Not a plain subtraction: Infinity - Infinity is NaN.
+        .sort((a, b) => (a.line === b.line ? 0 : a.line - b.line))
+        .map(({ c }) => c),
+    [visible, hasNoLiveAnchor, hintLines]
   );
   // #422: J / K walk the rows as listed; selecting goes through `onSelect`,
   // the same path as a click (which enters the focus layout).
@@ -670,8 +683,9 @@ export function CommentSidePane({
         next === "resolved" && id === selectedId
           ? threadAfterResolve(listedIds, id)
           : undefined;
-      if (afterSelect === undefined) onResolveToggle(id, next);
-      else onResolveToggle(id, next, afterSelect);
+      return afterSelect === undefined
+        ? onResolveToggle(id, next)
+        : onResolveToggle(id, next, afterSelect);
     },
     [listedIds, selectedId, onResolveToggle]
   );
@@ -960,8 +974,11 @@ export function CommentSidePane({
                 jumpDisabled={
                   !readerComment ||
                   readerComment.scope === "global" ||
-                  hasNoLiveAnchor(readerComment)
+                  (threadEdit?.commentId === readerComment.id && threadEdit.placed > 0
+                    ? false
+                    : readerComment.orphan || unresolvedIds.has(readerComment.id))
                 }
+                active={active}
                 onCopyLink={handleCopyLink}
                 canCopyLink={canCopyLink}
                 onDelete={handleDelete}
@@ -1013,7 +1030,7 @@ interface ReaderCardProps {
   onCopyLink: (id: string) => void;
   canCopyLink?: boolean;
   onDelete: (id: string) => void;
-  onResolveToggle: (id: string, next: "open" | "resolved") => void;
+  onResolveToggle: (id: string, next: "open" | "resolved") => void | Promise<void>;
   onReply: (id: string, body: string) => void;
   onEdit: (id: string, body: string) => void;
   onEditReply: (id: string, index: number, body: string) => void;
@@ -1219,6 +1236,8 @@ interface CommentReaderProps extends ReaderCardProps {
   /** No live anchor to jump to (global, orphan, or one the editor could not
    *  place). */
   jumpDisabled: boolean;
+  /** The pane is on screen, so E / R act on this thread. */
+  active: boolean;
 }
 
 /** #411: the lower half of the pane — the selected comment in full, with its
@@ -1228,6 +1247,7 @@ function CommentReader({
   comment: c,
   onJump,
   jumpDisabled,
+  active,
   ...cardProps
 }: Omit<CommentReaderProps, "comment"> & { comment: CommentJSON | null }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -1359,6 +1379,7 @@ function CommentReader({
         onResolveToggle={cardProps.onResolveToggle}
         scrollRef={scrollRef}
         paneRef={readerRef}
+        active={active}
       />
     </Box>
   );
@@ -1373,17 +1394,37 @@ function ReaderComposer({
   onResolveToggle,
   scrollRef,
   paneRef,
+  active,
 }: {
   comment: CommentJSON;
   onReply: (id: string, body: string) => void;
-  onResolveToggle: (id: string, next: "open" | "resolved") => void;
+  onResolveToggle: (id: string, next: "open" | "resolved") => void | Promise<void>;
   scrollRef: RefObject<HTMLElement | null>;
   paneRef: RefObject<HTMLElement | null>;
+  active: boolean;
 }) {
   const [{ replyBody }, updateDraft] = useCardDraft(c.id);
   const height = useUIStore((st) => st.composerHeight);
   const setHeight = useUIStore((st) => st.setComposerHeight);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // One resolve at a time: a second press while the first is being saved would
+  // send it again (and queue a second toast).
+  const resolvingRef = useRef(false);
+  const toggleResolve = async (next: "open" | "resolved") => {
+    if (resolvingRef.current) return;
+    resolvingRef.current = true;
+    try {
+      await onResolveToggle(c.id, next);
+    } finally {
+      resolvingRef.current = false;
+    }
+  };
+  const open = c.status !== "resolved";
+  useThreadActionKeys(active && open, {
+    onResolve: () => void toggleResolve("resolved"),
+    onReply: () => textareaRef.current?.focus(),
+  });
 
   const submit = () => {
     const body = replyBody.trim();
@@ -1407,15 +1448,17 @@ function ReaderComposer({
         value={replyBody}
         onChange={(v) => updateDraft({ replyBody: v })}
         onSubmit={submit}
-        disabled={c.status === "resolved"}
+        disabled={!open}
+        placeholder={open ? "返信を入力（R でここへ移動、⌘Enter で返信）" : undefined}
         height={height}
         onHeightChange={setHeight}
         paneRef={paneRef}
         textareaRef={textareaRef}
         leadingAction={
           <ResolveToggleButton
-            resolved={c.status === "resolved"}
-            onToggle={(next) => onResolveToggle(c.id, next)}
+            resolved={!open}
+            onToggle={(next) => void toggleResolve(next)}
+            shortcut="E"
           />
         }
       />
@@ -1428,9 +1471,12 @@ function ReaderComposer({
 function ResolveToggleButton({
   resolved,
   onToggle,
+  shortcut,
 }: {
   resolved: boolean;
   onToggle: (next: "open" | "resolved") => void;
+  /** The key that resolves, shown on the button where it works. */
+  shortcut?: string;
 }) {
   return (
     <Button
@@ -1443,6 +1489,25 @@ function ResolveToggleButton({
       sx={{ flexShrink: 0 }}
     >
       {resolved ? "未解決に戻す" : "解決"}
+      {!resolved && shortcut && (
+        <Box
+          component="kbd"
+          aria-hidden
+          sx={{
+            ml: 0.75,
+            px: 0.5,
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 0.5,
+            color: "text.secondary",
+            fontFamily: "inherit",
+            fontSize: "0.7rem",
+            lineHeight: 1.4,
+          }}
+        >
+          {shortcut}
+        </Box>
+      )}
     </Button>
   );
 }
@@ -2248,6 +2313,8 @@ function ReplyRow({
           revId={r.rev_id}
           filePath={revisionSource.filePath}
           root={revisionSource.root}
+          commentId={commentId}
+          editLines={r.edit_lines}
         />
       )}
     </Box>

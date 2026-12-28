@@ -148,9 +148,10 @@ does not resolve against the body.
 Renderable syntax (mermaid, tables, task lists, ...): see "エディタが描画できる記法" in GET /api/help.
 --since ID: only comments after ID (e.g. --since c-008).
 --unanswered: only comments whose latest activity is not from the AI.
-mr apply reads {"edits":[{"old":"..","new":".."}],"replies":[{"id":"c-001","body":".."}]}
+mr apply reads {"edits":[{"old":"..","new":"..","for":["c-001"]}],"replies":[{"id":"c-001","body":".."}]}
 from the file or stdin. Each old must match exactly once; nothing is written
-unless every edit matches and every reply targets an open comment.
+unless every edit matches and every reply targets an open comment. "for" names
+the comments an edit answers; it is required when there are 2 or more replies.
 
 mr comments/mr review record last_read.json on every successful read and
 print a "本文が変わっています" banner when the body drifted since the last
